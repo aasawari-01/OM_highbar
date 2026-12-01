@@ -22,6 +22,9 @@ List<Map<String, dynamic>> _processUsersInIsolate(List<Map<String, dynamic>> use
 }
 
 mixin FailureDataLoadingLogic on GetxController, FailureFormState {
+  /// Fills the sub system options for [system] (implemented by the controller).
+  void loadFmecaSubsystemsFromPairs(String? system);
+
   bool _isMasterDataLoaded = false;
   bool _isLoadingDropdowns = false;
 
@@ -913,25 +916,9 @@ mixin FailureDataLoadingLogic on GetxController, FailureFormState {
       fmecaSubsystemController.clear();
       fmecaSubsystemList.clear();
 
-      // For now, use existing subsystem loading logic from functional location details
-      // The subsystems are typically loaded when functional location is selected
-      // This can be enhanced to call a specific subsystem API if needed
-
-      // Use existing fmecaSubsystemList if already populated
-      if (fmecaSubsystemList.isEmpty) {
-        // Load some default subsystems or wait for functional location selection
-        fmecaSubsystemList.assignAll([
-          LabelValue(label: 'Select', value: ''),
-          LabelValue(label: 'Subsystem 1', value: '1'),
-          LabelValue(label: 'Subsystem 2', value: '2'),
-        ]);
-      }
-
-      // Auto-select if only one subsystem
-      if (fmecaSubsystemList.length == 2) { // Select + one subsystem
-        selectedFmecaSubsystem.value = fmecaSubsystemList[1].label ?? '';
-        fmecaSubsystemController.text = fmecaSubsystemList[1].label ?? '';
-      }
+      // The sub systems of the picked system, from the system / sub system
+      // pairs of the functional location (saved data, works offline).
+      loadFmecaSubsystemsFromPairs(value);
     } catch (e) {
       failureLog('Error loading subsystems: $e');
     }

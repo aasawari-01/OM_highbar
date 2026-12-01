@@ -5045,7 +5045,8 @@ class LocalDatabaseService {
   ///   row's work center, so the user can pick them.
   /// Pairs are {system, subSystem}.
   Future<List<Map<String, dynamic>>> getFailureSystemPairsForFunctionalLocation(
-      int funcLocId, {required int businessArea}) async {
+      int funcLocId, {required int businessArea,
+      List<String>? departmentWorkCenters}) async {
     final row = await getFailureFunctionalLocationRow(funcLocId);
     if (row == null) return [];
     final system = _cleanMasterText(row['TechObjectType']);
@@ -5056,14 +5057,32 @@ class LocalDatabaseService {
       ];
     }
 
-    final wc = _cleanMasterText(row['WorkCenter']);
-    final cacheKey = '$businessArea|$wc';
-    var grouped = _systemPairsCache[cacheKey];
-    if (grouped == null) {
-      grouped = await getFailureSystemSubsystems(
-          businessArea: businessArea, workCenter: wc.isEmpty ? null : wc);
-      _systemPairsCache[cacheKey] = grouped;
+    // The selected department(s) decide the work centers when given, else the
+    // work center of the functional location row.
+    final rowWc = _cleanMasterText(row['WorkCenter']);
+    final wcs = (departmentWorkCenters ?? const <String>[])
+        .where((e) => e.trim().isNotEmpty)
+        .toList();
+    final codes = wcs.isNotEmpty ? wcs : <String>[rowWc];
+    final merged = <String, List<String>>{};
+    for (final wc in codes) {
+      final cacheKey = '$businessArea|$wc';
+      var part = _systemPairsCache[cacheKey];
+      if (part == null) {
+        part = await getFailureSystemSubsystems(
+            businessArea: businessArea, workCenter: wc.isEmpty ? null : wc);
+        _systemPairsCache[cacheKey] = part;
+      }
+      for (final g in part) {
+        final list = merged.putIfAbsent(g['system'].toString(), () => <String>[]);
+        for (final ss in (g['subSystem'] as List)) {
+          if (!list.contains(ss.toString())) list.add(ss.toString());
+        }
+      }
     }
+    final grouped = merged.entries
+        .map((e) => <String, dynamic>{'system': e.key, 'subSystem': e.value})
+        .toList();
 
     final pairs = <Map<String, dynamic>>[];
     for (final g in grouped) {

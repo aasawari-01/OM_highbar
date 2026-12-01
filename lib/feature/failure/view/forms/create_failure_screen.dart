@@ -4662,6 +4662,15 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                 _occReadOnlyField("Failure Category Type",
                         () => controller.selectedFailureCategoryType.value ?? ''),
                 gap,
+                if (controller.isOccRoleUser)
+                  Obx(() => controller.occIsCategoryOther
+                      ? Padding(
+                    padding: const EdgeInsets.only(
+                        bottom: AppConstants.elementSpacing),
+                    child: _occReadOnlyController(
+                        "Other", controller.occCategoryOtherController),
+                  )
+                      : const SizedBox.shrink()),
               ],
             ),
           ),
@@ -4697,6 +4706,28 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                   _occReadOnlyController("Train Replace (NOS)",
                       controller.trainReplaceNosController),
                 ),
+                // Chief Controller: the rest of what was entered on the form.
+                if (controller.isOccRoleUser) ...[
+                  gap,
+                  _occReadOnlyField("Train Operators Name",
+                      () => controller.selectedOccTrainOperator.value ?? ''),
+                  Obx(() => controller.occTrainReplaced.value
+                      ? Padding(
+                    padding: const EdgeInsets.only(
+                        top: AppConstants.elementSpacing),
+                    child: row(
+                      _occReadOnlyController("Replaced with",
+                          controller.occReplacedWithController),
+                      _occReadOnlyField(
+                          "Replaced Time",
+                              () => controller.occReplacedTime.value == null
+                              ? ''
+                              : DateFormat('HH:mm')
+                              .format(controller.occReplacedTime.value!)),
+                    ),
+                  )
+                      : const SizedBox.shrink()),
+                ],
                 Obx(() => controller.isPassengerDeboarding.value
                     ? Padding(
                   padding: const EdgeInsets.only(
@@ -4727,6 +4758,11 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                   _occReadOnlyController("Rescued Duration",
                       controller.rescuedDurationController),
                 ),
+                if (controller.isOccRoleUser) ...[
+                  gap,
+                  _occReadOnlyController("Way Of Rescue",
+                      controller.occWayOfRescueController),
+                ],
               ],
             ),
           ),
