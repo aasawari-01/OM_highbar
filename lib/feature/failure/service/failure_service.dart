@@ -2743,6 +2743,11 @@ class FailureService {
   /// from GetAllFailuresTransactionData (siFailureList has the full details),
   /// so no details call is made for a failure that is in it. Only a failure
   /// that is not in the local copy is looked up on the server.
+  /// The stored copy of a maintenance failure (null when there is none); never
+  /// calls the server.
+  Future<FailureDetailResponse?> maintenanceLocalDetails(List<String> ids) async =>
+      (await _siLocalDetails(ids))?.response;
+
   Future<FailureDetailResponse> getMaintenanceFailureDetails(
       List<String> ids, {bool allowLocal = true}) async {
     final local = allowLocal ? await _siLocalDetails(ids) : null;

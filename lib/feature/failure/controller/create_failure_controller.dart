@@ -488,6 +488,8 @@ class CreateFailureController extends GetxController
       _lookupFuture ??= _fetchLookupDataForNewFailure();
 
   Future<void> _fetchLookupDataForNewFailure() async {
+    // Section Incharge: no online lookup, every list comes from local data.
+    if (isSectionIncharge) return;
     try {
       failureLog("loadLookupDataForNewFailure: Calling lookup API");
       final result = await _failureService.getLookupCreateCorrNotification();
@@ -4405,6 +4407,12 @@ class CreateFailureController extends GetxController
       return;
     }
 
+    // Section Incharge: the saved master data only, no call to the server.
+    if (isSectionIncharge) {
+      await _fmecaPairsFromLocalData(funcLocId);
+      return;
+    }
+
     try {
       final session = Get.find<SessionController>();
       final apiClient = ApiClient();
@@ -5435,6 +5443,20 @@ class CreateFailureController extends GetxController
     siApiMode = true;
     await _initFuture;
     await _loadLocalPriorityDeptLocation();
+    // Section Incharge: only the departments assigned to the logged-in user
+    // (login master data), not every department.
+    if (isSectionIncharge && Get.isRegistered<SessionController>()) {
+      final assigned = Get.find<SessionController>()
+          .departments
+          .map((d) => d.deptId)
+          .whereType<int>()
+          .toSet();
+      if (assigned.isNotEmpty) {
+        departmentList.assignAll(departmentList
+            .where((d) => assigned.contains(int.tryParse(d.value ?? '')))
+            .toList());
+      }
+    }
     // The form lists locationList but resolves ids through locationTypeList.
     final locations = locationTypeList.toList();
     locationList.assignAll(locations);
@@ -5595,6 +5617,9 @@ class CreateFailureController extends GetxController
           (model.subSystems ?? '').isNotEmpty) {
         selectedFmecaSubsystem.value = model.subSystems;
         fmecaSubsystemController.text = model.subSystems!;
+        // The form's Subsystem box reads subsystemController (as System
+        // reads systemController above).
+        subsystemController.text = model.subSystems!;
       }
 
       // Equipment number
@@ -6207,6 +6232,7 @@ class CreateFailureController extends GetxController
 
     // Check API as fallback/enrichment if functionalLocationId is present
     if (!localOnly &&
+        !isSectionIncharge &&
         functionalLocationId != null &&
         functionalLocationId.trim().isNotEmpty) {
       final cleanCode = functionalLocationId.contains(' - ')
@@ -6727,6 +6753,24 @@ class CreateFailureController extends GetxController
       final FailureDetailResponse result;
       if (offlineResult != null) {
         result = offlineResult;
+      } else if (isSectionIncharge) {
+        // Section Incharge: only the stored copy (GetAllFailuresTransactionData),
+        // no call to the server.
+        final stored = await _failureService.maintenanceLocalDetails([
+          failureNo,
+          item?.id?.toString() ?? '',
+          item?.notificationCode ?? '',
+          code ?? '',
+        ]);
+        if (stored == null) {
+          if (item != null) {
+            await _populateMaintenanceFromListItem(item);
+          } else {
+            errorMessage.value = 'Failure details not found';
+          }
+          return;
+        }
+        result = stored;
       } else {
         try {
           result = await _failureService.getMaintenanceFailureDetails([
@@ -6968,7 +7012,7 @@ class CreateFailureController extends GetxController
       var images = output.getImageBefor ?? const <Map<String, dynamic>>[];
       // The local copy has no image list: ask the server for it (a failure
       // that is not created offline).
-      if (images.isEmpty && offlineResult == null) {
+      if (images.isEmpty && offlineResult == null && !isSectionIncharge) {
         try {
           final remote = await _failureService.getMaintenanceFailureDetails([
             failureNo,

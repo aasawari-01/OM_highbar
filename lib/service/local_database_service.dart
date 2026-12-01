@@ -4401,9 +4401,9 @@ class LocalDatabaseService {
       final t = await _firstUserTable(db);
       if (t == null) return 'N/A';
       final rows = await db.rawQuery(
-          'SELECT UnitOfMeasurement FROM "$t" WHERE MaterialId = ? LIMIT 1',
+          'SELECT BaseUnitOfMeasure FROM "$t" WHERE MaterialId = ? LIMIT 1',
           [materialId]);
-      final unit = rows.isEmpty ? '' : '${rows.first['UnitOfMeasurement'] ?? ''}'.trim();
+      final unit = rows.isEmpty ? '' : '${rows.first['BaseUnitOfMeasure'] ?? ''}'.trim();
       return (unit.isEmpty || unit.toUpperCase() == 'NULL') ? 'N/A' : unit;
     } catch (e) {
       debugPrint('getMaterialUnit error: $e');
