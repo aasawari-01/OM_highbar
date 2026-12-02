@@ -637,6 +637,16 @@ class FailureService {
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     return '${body['responseMessage'] ?? ''}';
   }
+  /// SIC person submits a check sheet (web: SaveSICCheckListsDetails).
+  Future<String> saveSicCheckList(Map<String, dynamic> body) async {
+    final response = await _apiClient.post(AppUrls.saveSicCheckListsDetails, body: body);
+    if (response.statusCode != 200) {
+      throw Exception('Server error: ${response.statusCode}');
+    }
+    final b = jsonDecode(response.body) as Map<String, dynamic>;
+    return '${b['responseMessage'] ?? ''}';
+  }
+
   /// Returns the fault list for the given object-part ID.
   Future<List<LabelValue>> getFaults(String objectPartId) async {
     final response = await _apiClient.post(
@@ -2062,6 +2072,49 @@ class FailureService {
 
 
 
+
+  /// The web's RST Corrective List (getRSTNotificationListPPIO): its rows carry
+  /// notificationEncryptId, which the close / delete calls need. Returns the
+  /// encrypted id of [notificationId], or null if the list has no such row.
+  Future<String?> findRstEncryptedId(int notificationId) async {
+    final userId = await _userId();
+    final today = DateTime.now();
+    String d(DateTime t) => DateFormat('yyyy-MM-dd').format(t);
+    // The web builds this body in rstNotificationListPpioPayload (not known
+    // here): try the likely shapes until the server accepts one.
+    final bodies = <Map<String, dynamic>>[
+      {'Id': '0', 'UserId': userId, 'Action': 'getRSTNotificationListPPIO'},
+      {
+        'Id': '0',
+        'UserId': userId,
+        'Action': 'getRSTNotificationListPPIO',
+        'StartDate': '',
+        'EndDate': '',
+      },
+      {
+        'Id': '0',
+        'UserId': userId,
+        'Action': 'getRSTNotificationListPPIO',
+        'StartDate': d(today.subtract(const Duration(days: 365))),
+        'EndDate': d(today),
+      },
+    ];
+    for (final b in bodies) {
+      final response = await _apiClient.post(AppUrls.rstNotificationListPpio, body: b);
+      if (response.statusCode != 200) continue;
+      final body = jsonDecode(response.body);
+      final out = body is Map ? body['responseOutput'] : null;
+      final rows = out is Map ? out.values : (out is List ? out : const []);
+      for (final r in rows) {
+        if (r is Map && '${r['notificationId']}' == '$notificationId') {
+          final v = '${r['notificationEncryptId'] ?? ''}'.trim();
+          if (v.isNotEmpty) return v;
+        }
+      }
+      if (rows.isNotEmpty) return null; // list accepted, failure not in it
+    }
+    return null;
+  }
 
   // ── RST (offline copy + create / assign / queued replay) ───────────────────
 

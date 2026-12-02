@@ -8,6 +8,12 @@ class CustSection extends StatelessWidget {
   final Widget child;
   final Widget? trailing;
   final bool isVisible;
+  /// Optional status chip next to the title: Completed / In Process / Pending.
+  final String? status;
+
+  /// Block taps inside the body (read-only part) while the header, with its
+  /// collapse arrow, stays usable.
+  final bool lockChild;
 
   const CustSection({
     super.key,
@@ -15,6 +21,8 @@ class CustSection extends StatelessWidget {
     required this.child,
     this.trailing,
     this.isVisible = true,
+    this.status,
+    this.lockChild = false,
   });
 
   @override
@@ -49,16 +57,39 @@ class CustSection extends StatelessWidget {
                     color: AppColors.orangeColor,
                   ),
                 ),
+                if (status != null) ...[
+                  _chip(status!),
+                  const SizedBox(width: 8),
+                ],
                 if (trailing != null) trailing!,
               ],
             ),
             if (isVisible) ...[
               const SizedBox(height: AppConstants.elementSpacing),
-              child,
+              lockChild ? AbsorbPointer(child: child) : child,
             ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _chip(String s) {
+    final key = s.toLowerCase().replaceAll(' ', '');
+    final color = key == 'completed'
+        ? AppColors.green
+        : key == 'inprocess'
+            ? AppColors.orangeColor
+            : AppColors.textDarkSecondary;
+    return Container(
+      // Same shape as the status chips of the failure lists (radius 8).
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color),
+      ),
+      child: CustText(name: s, size: 13, color: color),
     );
   }
 }

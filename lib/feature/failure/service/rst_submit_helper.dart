@@ -62,7 +62,10 @@ class RstSubmitHelper {
             jsonBody: asJson ? body : null,
             files: multipart,
           )
-          .timeout(const Duration(seconds: 60));
+          // No pictures: the server answers in seconds, so a long wait means it
+          // cannot be reached (e.g. Wi-Fi without the server) - keep it for
+          // later instead of leaving the user on a spinner.
+          .timeout(Duration(seconds: files.isEmpty ? 15 : 60));
       // A closed / deleted failure leaves the list without a word from the
       // server: the next sync takes everything.
       if (action == RstOfflineService.actionClose ||

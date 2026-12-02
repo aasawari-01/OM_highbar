@@ -81,6 +81,15 @@ class RstOfflineService {
     }
     final body = Map<String, dynamic>.from(payload['body'] as Map);
     final asJson = payload['asJson'] == true;
+    // A close / delete queued offline may carry the plain id: the server needs
+    // the encrypted one (answers 404 / BADDATA for a number). Resolve it now.
+    for (final key in const ['JobCardNo', 'NotificationEncryptId']) {
+      final v = '${body[key] ?? ''}';
+      if (RegExp(r'^\d+$').hasMatch(v)) {
+        final enc = await _service.findRstEncryptedId(int.parse(v));
+        if (enc != null) body[key] = enc;
+      }
+    }
     final result = await _service.sendRstCall(
       '${payload['endpoint']}',
       fields: asJson ? null : {'${payload['field']}': jsonEncode(body)},

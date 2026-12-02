@@ -338,6 +338,8 @@ class LocalDatabaseService {
 
   Future<Database> get materialMasterDatabase async {
     if (_materialMasterDatabase != null) return _materialMasterDatabase!;
+    // The bundled db gained BaseUnitOfMeasure: replace the old copy once.
+    await _recopyAssetOnce('materialMaster.db', 'material_master_base_uom_v1');
     _materialMasterDatabase = await _openAssetDatabase('materialMaster.db', _copyMaterialMasterDatabaseFromAssets);
     return _materialMasterDatabase!;
   }
@@ -429,6 +431,7 @@ class LocalDatabaseService {
 
   Future<Database> get rstStoreLocationDatabase async {
     if (_rstStoreLocationDatabase != null) return _rstStoreLocationDatabase!;
+    await _recopyAssetOnce('storelocation_data.db', 'store_location_plant_v1');
     _rstStoreLocationDatabase = await _openAssetDatabase('storelocation_data.db', _copyRstStoreLocationDatabaseFromAssets);
     return _rstStoreLocationDatabase!;
   }
@@ -463,6 +466,46 @@ class LocalDatabaseService {
       }
     });
     return _rstFailureTypeAssetDatabase!;
+  }
+
+  Database? _rstTrainStatusAssetDatabase;
+
+  /// assets/RstTrainStatus.db: the RST Part E Train Status list (PTNF, PFIT ...).
+  Future<Database> get rstTrainStatusAssetDatabase async {
+    if (_rstTrainStatusAssetDatabase != null) return _rstTrainStatusAssetDatabase!;
+    _rstTrainStatusAssetDatabase = await _openAssetDatabase(
+        'RstTrainStatus_data.db', (targetPath) async {
+      try {
+        final byteData = await rootBundle.load('assets/RstTrainStatus.db');
+        await File(targetPath).writeAsBytes(
+            byteData.buffer.asUint8List(byteData.offsetInBytes, byteData.lengthInBytes),
+            flush: true);
+      } catch (e) {
+        debugPrint('RstTrainStatus.db copy failed: $e');
+      }
+    });
+    return _rstTrainStatusAssetDatabase!;
+  }
+
+  /// Active RST train statuses: [{id, name}] in id order.
+  Future<List<Map<String, dynamic>>> getRstTrainStatusOptions() async {
+    try {
+      final db = await rstTrainStatusAssetDatabase;
+      final rows = await db.rawQuery(
+          'SELECT StatusId, StatusName, StatusDescr FROM "RstTrainStatus" '
+          'WHERE IFNULL(IsActive, 1) <> 0 ORDER BY StatusId');
+      return [
+        for (final r in rows)
+          if ('${r['StatusName'] ?? r['StatusDescr'] ?? ''}'.trim().isNotEmpty)
+            {
+              'id': r['StatusId'],
+              'name': '${r['StatusName'] ?? r['StatusDescr']}'.trim()
+            }
+      ];
+    } catch (e) {
+      debugPrint('getRstTrainStatusOptions error: $e');
+      return [];
+    }
   }
 
   Database? _partDFailureTypeAssetDatabase;
@@ -3844,6 +3887,39 @@ class LocalDatabaseService {
     return names.isEmpty ? null : names.first;
   }
 
+  /// PlanningPlant (the "Line") of a functional location, or null.
+  Future<String?> getFunctionalLocationPlant(int funcLocId) async {
+    try {
+      final db = await funLocDatabase;
+      final t = await _funLocTable(db);
+      if (t == null) return null;
+      final rows = await db.rawQuery(
+          'SELECT PlanningPlant FROM "$t" WHERE FuncLocId = ? LIMIT 1', [funcLocId]);
+      final v = rows.isEmpty ? '' : '${rows.first['PlanningPlant'] ?? ''}'.trim();
+      return (v.isEmpty || v.toLowerCase() == 'null') ? null : v;
+    } catch (e) {
+      debugPrint('getFunctionalLocationPlant error: $e');
+      return null;
+    }
+  }
+
+  /// Plant of every store (StoreLocation.db), by StoreId.
+  Future<Map<int, String>> getStorePlants() async {
+    try {
+      final db = await rstStoreLocationDatabase;
+      final t = await _firstUserTable(db);
+      if (t == null) return {};
+      final rows = await db.rawQuery('SELECT StoreId, Plant FROM "$t"');
+      return {
+        for (final r in rows)
+          if (r['StoreId'] != null) (r['StoreId'] as int): '${r['Plant'] ?? ''}'.trim()
+      };
+    } catch (e) {
+      debugPrint('getStorePlants error: $e');
+      return {};
+    }
+  }
+
   /// WHERE parts shared by the RST location filters (fun_loc.db columns
   /// BusinessArea, WorkCenter, PlanningPlant, Location, Room, SubSystem).
   ({String where, List<Object?> args}) _funLocWhere({
@@ -4401,9 +4477,17 @@ class LocalDatabaseService {
       final t = await _firstUserTable(db);
       if (t == null) return 'N/A';
       final rows = await db.rawQuery(
-          'SELECT UnitOfMeasurement FROM "$t" WHERE MaterialId = ? LIMIT 1',
+          'SELECT BaseUnitOfMeasure, UnitOfMeasurement FROM "$t" WHERE MaterialId = ? LIMIT 1',
           [materialId]);
-      final unit = rows.isEmpty ? '' : '${rows.first['UnitOfMeasurement'] ?? ''}'.trim();
+      String clean(Object? v) {
+        final x = '${v ?? ''}'.trim();
+        return x.toUpperCase() == 'NULL' ? '' : x;
+      }
+      final unit = rows.isEmpty
+          ? ''
+          : (clean(rows.first['BaseUnitOfMeasure']).isNotEmpty
+              ? clean(rows.first['BaseUnitOfMeasure'])
+              : clean(rows.first['UnitOfMeasurement']));
       return (unit.isEmpty || unit.toUpperCase() == 'NULL') ? 'N/A' : unit;
     } catch (e) {
       debugPrint('getMaterialUnit error: $e');
@@ -4532,7 +4616,9 @@ class LocalDatabaseService {
       String tableName = tableNames.first;
       final escapedTableName = '"$tableName"';
 
-      final results = await db.rawQuery('SELECT * FROM $escapedTableName');
+      // Sorted by plant, then by the store text.
+      final results = await db.rawQuery(
+          'SELECT * FROM $escapedTableName ORDER BY CAST(Plant AS INTEGER), StoreDetails');
       debugPrint("getStoreLocations: Found ${results.length} store locations");
 
       if (results.isNotEmpty) {

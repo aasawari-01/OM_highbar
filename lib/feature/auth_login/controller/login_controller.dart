@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
+import '../../failure/view/shared/failure_toast.dart';
 
 import '../../../constants/colors.dart';
 import '../../../utils/widgets/cust_popup.dart';
@@ -68,7 +69,7 @@ class LoginController extends GetxController {
       }
     } catch (e) {
       EasyLoading.dismiss();
-      Get.snackbar(
+      FailureToast.show(
         'Login failed',
         e.toString(),
       );

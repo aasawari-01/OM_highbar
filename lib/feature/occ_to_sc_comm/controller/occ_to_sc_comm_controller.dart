@@ -271,7 +271,7 @@
 //         'Master data error: $e--- $stacktrace',
 //       );
 //
-//       Get.snackbar(
+//       FailureToast.show(
 //         'Error',
 //         e is OccToScException
 //             ? e.message
@@ -607,7 +607,7 @@
 //   // ---------------------------------------------------------------------
 //   // Future<void> submitReportIssue() async {
 //   //   if (!validateForm()) {
-//   //     Get.snackbar(
+//   //     FailureToast.show(
 //   //       'Validation Error',
 //   //       'Please fill all compulsory fields marked with *',
 //   //       backgroundColor:
@@ -678,7 +678,7 @@
 //   //
 //   //     Get.back();
 //   //
-//   //     Get.snackbar(
+//   //     FailureToast.show(
 //   //       'Success',
 //   //       'Issue reported successfully.',
 //   //       backgroundColor:
@@ -687,7 +687,7 @@
 //   //       snackPosition: SnackPosition.BOTTOM,
 //   //     );
 //   //   } catch (e) {
-//   //     Get.snackbar(
+//   //     FailureToast.show(
 //   //       'Error',
 //   //       'Unable to report issue.',
 //   //       backgroundColor:
@@ -702,7 +702,7 @@
 //
 //   Future<void> submitReportIssue() async {
 //     if (!validateForm()) {
-//       Get.snackbar(
+//       FailureToast.show(
 //         'Validation Error',
 //         'Please fill all compulsory fields marked with *',
 //         backgroundColor: Colors.red.withOpacity(0.9),
@@ -720,7 +720,7 @@
 //     _idForName(instructedByList, selectedInstructedBy.value);
 //
 //     if (instructionTypeId == null || instructionById == null) {
-//       Get.snackbar(
+//       FailureToast.show(
 //         'Error',
 //         'Invalid Instruction Type / Instructed By selection.',
 //         backgroundColor: Colors.red.withOpacity(0.9),
@@ -743,7 +743,7 @@
 //       emergencyTypeId = _selectedEmergencyTypeId();
 //
 //       if (emergencyTypeId == null) {
-//         Get.snackbar(
+//         FailureToast.show(
 //           'Error',
 //           'Please select a valid Emergency Type.',
 //           backgroundColor: Colors.red.withOpacity(0.9),
@@ -781,7 +781,7 @@
 //
 //       Get.back();
 //
-//       Get.snackbar(
+//       FailureToast.show(
 //         'Success',
 //         'Issue reported successfully.',
 //         backgroundColor: Colors.green.withOpacity(0.9),
@@ -791,7 +791,7 @@
 //     } catch (e,stacktrace) {
 //
 //       print("stack trace is $stacktrace");
-//       Get.snackbar(
+//       FailureToast.show(
 //         'Error',
 //         e is OccToScException ? e.message : 'Unable to report issue.',
 //         backgroundColor: Colors.red.withOpacity(0.9),
@@ -928,6 +928,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:om_mobile/service/auth_manager.dart';
+import '../../failure/view/shared/failure_toast.dart';
 
 import '../../../utils/widgets/cust_grouped_multi_dropdown.dart';
 import '../../../utils/widgets/cust_popup.dart';
@@ -1177,7 +1178,7 @@ class OccScCommunicationController extends GetxController {
     } catch (e, stacktrace) {
       debugPrint('Master data error: $e--- $stacktrace');
 
-      Get.snackbar(
+      FailureToast.show(
         'Error',
         e is OccToScException ? e.message : 'Unable to load master data.',
         backgroundColor: Colors.red.withOpacity(0.9),
@@ -1553,7 +1554,7 @@ class OccScCommunicationController extends GetxController {
   // ---------------------------------------------------------------------
   Future<void> submitReportIssue() async {
     if (!validateForm()) {
-      // Get.snackbar(
+      // FailureToast.show(
       //   'Validation Error',
       //   'Please fill all compulsory fields marked with *',
       //   backgroundColor: Colors.red.withOpacity(0.9),
@@ -1571,7 +1572,7 @@ class OccScCommunicationController extends GetxController {
         _idForName(instructedByList, selectedInstructedBy.value);
 
     if (instructionTypeId == null || instructionById == null) {
-      Get.snackbar(
+      FailureToast.show(
         'Error',
         'Invalid Instruction Type / Instructed By selection.',
         backgroundColor: Colors.red.withOpacity(0.9),
@@ -1597,7 +1598,7 @@ class OccScCommunicationController extends GetxController {
       );
 
       if (emergencyTypeId == null) {
-        Get.snackbar(
+        FailureToast.show(
           'Error',
           'Please select a valid Emergency Type.',
           backgroundColor: Colors.red.withOpacity(0.9),
@@ -1651,7 +1652,7 @@ class OccScCommunicationController extends GetxController {
     } catch (e, stacktrace) {
       debugPrint('submitReportIssue error: $e\n$stacktrace');
 
-      Get.snackbar(
+      FailureToast.show(
         'Error',
         e is OccToScException ? e.message : 'Unable to report issue.',
         backgroundColor: Colors.red.withOpacity(0.9),

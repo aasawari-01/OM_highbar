@@ -65,7 +65,12 @@ class FailureToast {
         t.contains('fail') ||
         t.contains('invalid') ||
         t.contains('validation') ||
-        t.contains('required')) {
+        t.contains('required') ||
+        t.contains('duplicate') ||
+        t.contains('already') ||
+        t.contains('not allowed') ||
+        t.contains('not found') ||
+        t.contains('part ')) {
       return FailureToastType.error;
     }
     if (t.contains('offline') || t.contains('warning') || t.contains('wait')) {

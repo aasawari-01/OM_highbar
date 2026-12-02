@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:om_mobile/constants/colors.dart';
 import 'package:flutter_stepindicator/flutter_stepindicator.dart';
+import '../../failure/view/shared/failure_toast.dart';
 
 import '../../../constants/app_constants.dart';
 import '../../../utils/widgets/accordion_card.dart';
@@ -504,13 +505,7 @@ class _PTWFormScreenState extends State<PTWFormScreen> {
                       });
                     } else {
                       // Show error message if selected date is before or equal to from date
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('To Date & Time must be after From Date & Time'),
-                          backgroundColor: Colors.red,
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
+                      FailureToast.error('To Date & Time must be after From Date & Time');
                     }
                   },
                 ),

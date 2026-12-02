@@ -172,7 +172,7 @@
 //         stackTrace.toString(),
 //       );
 //
-//       Get.snackbar(
+//       FailureToast.show(
 //         'Error',
 //         e is OccToScException
 //             ? e.message
@@ -539,7 +539,7 @@
 //         stackTrace.toString(),
 //       );
 //
-//       Get.snackbar(
+//       FailureToast.show(
 //         'Error',
 //         e is OccToScException
 //             ? e.message
@@ -692,6 +692,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../failure/view/shared/failure_toast.dart';
 
 import '../../../service/auth_manager.dart';
 import '../model/occ_sc_list_model.dart';
@@ -863,7 +864,7 @@ class OccScInboxController extends GetxController {
       debugPrint('fetchInstructions error: $e');
       debugPrint(stackTrace.toString());
 
-      Get.snackbar(
+      FailureToast.show(
         'Error',
         e is OccToScException ? e.message : 'Unable to load instructions.',
         backgroundColor: Colors.red.withOpacity(0.9),
@@ -983,7 +984,7 @@ class OccScInboxController extends GetxController {
       );
 
       if (!response.success) {
-        Get.snackbar(
+        FailureToast.show(
           'Error',
           response.message.isNotEmpty
               ? response.message
@@ -1002,7 +1003,7 @@ class OccScInboxController extends GetxController {
       debugPrint('recreateInstruction error: $e');
       debugPrint(stackTrace.toString());
 
-      Get.snackbar(
+      FailureToast.show(
         'Error',
         'Unable to prepare instruction for re-creation.',
         snackPosition: SnackPosition.BOTTOM,

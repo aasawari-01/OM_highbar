@@ -106,6 +106,7 @@ flutter:
     - assets/rca_failurecategory.db
     - assets/CorrfailureCategory.db
     - assets/userStatus.db
+    - assets/RstTrainStatus.db
     - assets/materialMaster.db
     - assets/objectPart.db
     - assets/faultMaster.db

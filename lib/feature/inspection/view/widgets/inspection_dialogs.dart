@@ -7,6 +7,7 @@ import '../../../../utils/widgets/cust_popup.dart';
 import '../../../../utils/widgets/cust_text.dart';
 import '../../../../utils/widgets/success_popup.dart';
 import '../../model/checklist_rules.dart';
+import '../../../failure/view/shared/failure_toast.dart';
 
 /// Confirmation popup, same look as the failure screens. Resolves to true when confirmed.
 Future<bool> showInspectionConfirm(
@@ -56,7 +57,7 @@ Future<void> showInspectionSuccess(String message) =>
 
 /// Bottom snack bar, red for errors and green otherwise (same as the failure forms).
 void showInspectionSnack(String message, {bool isError = true, String? title}) {
-  Get.snackbar(
+  FailureToast.show(
     title ?? (isError ? 'Error' : 'Success'),
     message,
     backgroundColor:

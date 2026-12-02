@@ -11,6 +11,7 @@ import '../../../../utils/widgets/cust_text.dart';
 import '../../../../utils/widgets/cust_textfield.dart';
 import '../../service/failure_service.dart';
 import '../shared/failure_toast.dart';
+import '../shared/failure_confirm.dart';
 
 /// "IBL process request" popup of the RST list (web: RSTCorrectiveJEInbox).
 /// Purpose of work, IBL line, train set, from / to date time. Needs internet to
@@ -85,17 +86,8 @@ class _IblRequestSheetState extends State<_IblRequestSheet> {
       FailureToast.show(AppStrings.error, 'To date time cannot be before from date time.');
       return;
     }
-    final yes = await Get.defaultDialog<bool>(
-      title: 'Confirm',
-      middleText: 'Do you want to create IBL Request?',
-      textConfirm: 'Yes',
-      textCancel: 'No',
-      confirmTextColor: Colors.white,
-      buttonColor: AppColors.orangeColor,
-      onConfirm: () => Get.back(result: true),
-      onCancel: () {},
-    );
-    if (yes != true) return;
+    final yes = await showFailureConfirm('Do you want to create IBL Request?');
+    if (!yes) return;
 
     setState(() => _saving = true);
     try {

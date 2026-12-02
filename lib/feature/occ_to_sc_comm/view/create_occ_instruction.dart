@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tabler_icons/flutter_tabler_icons.dart';
 import 'package:get/get.dart';
+import '../../failure/view/shared/failure_toast.dart';
 
 import 'package:om_mobile/constants/colors.dart';
 
@@ -537,7 +538,7 @@ class _CreateOccScCommunicationScreenState
   //   } catch (e) {
   //     debugPrint("Error picking file: $e");
   //
-  //     Get.snackbar(
+  //     FailureToast.show(
   //       "Error",
   //       "Could not pick file.",
   //       backgroundColor: AppColors.red,
@@ -596,7 +597,7 @@ class _CreateOccScCommunicationScreenState
     } catch (e) {
       debugPrint("Error picking file: $e");
 
-      Get.snackbar(
+      FailureToast.show(
         "Error",
         "Could not pick file.",
         backgroundColor: AppColors.red,

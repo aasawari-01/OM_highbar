@@ -55,6 +55,7 @@ class AppUrls {
   static const String createDepotFailure = 'OCCMaintainance/insertDepotFailureDetails';
   static const String masterDataLogin = 'mobileAppAPI/MasterDataLogin';
   static const String masterDataSync = 'mobileAppAPI/getMasterDataSync';
+  static const String rstNotificationListPpio = 'CorrectiveNotification/getRSTNotificationListPPIO';
   static const String rstNotificationInbox = 'CorrectiveNotification/getRSTNotificationInboxJE';
   static const String getRSTFailureData = 'mobileAppAPI/GetRSTFailureData';
   static const String updateRSTNotificationAccept = "JECorrectivesMaintenance/updateRSTNotificationAccept";
@@ -133,6 +134,7 @@ class AppUrls {
 
   /// IBL (power block) request made from the RST list: dropdown lists + create.
   static const String getIblRequestDetails = 'IBLRequest/getIBLRequestDetails';
+  static const String saveSicCheckListsDetails = 'JECorrectivesMaintenance/SaveSICCheckListsDetails';
   static const String insertIblRequest = 'IBLRequest/InsertIBLRequest';
 
 }
