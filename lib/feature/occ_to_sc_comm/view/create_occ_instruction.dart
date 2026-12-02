@@ -17,6 +17,7 @@ import '../../../utils/widgets/cust_text.dart';
 import '../../../utils/widgets/cust_textfield.dart';
 import '../../../utils/widgets/custom_app_bar.dart';
 
+import '../../failure/view/shared/failure_toast.dart';
 import '../controller/occ_to_sc_comm_controller.dart';
 import '../model/occ_instruction_detail_model.dart';
 
@@ -537,7 +538,7 @@ class _CreateOccScCommunicationScreenState
   //   } catch (e) {
   //     debugPrint("Error picking file: $e");
   //
-  //     Get.snackbar(
+  //     FailureToast.show(
   //       "Error",
   //       "Could not pick file.",
   //       backgroundColor: AppColors.red,
@@ -596,7 +597,7 @@ class _CreateOccScCommunicationScreenState
     } catch (e) {
       debugPrint("Error picking file: $e");
 
-      Get.snackbar(
+      FailureToast.show(
         "Error",
         "Could not pick file.",
         backgroundColor: AppColors.red,

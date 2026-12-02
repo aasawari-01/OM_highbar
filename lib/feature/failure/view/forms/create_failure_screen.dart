@@ -7773,7 +7773,7 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                                       .toLowerCase() ==
                                   code);
                       if (dup) {
-                        Get.snackbar('Already added',
+                        FailureToast.show('Already added',
                             'This material is already added. Select a different material.',
                             snackPosition: SnackPosition.BOTTOM,
                             backgroundColor: Colors.red,
