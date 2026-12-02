@@ -2,6 +2,8 @@ import 'package:om_mobile/feature/failure/service/failure_log.dart';
 import 'package:get/get.dart';
 import '../../../constants/strings.dart';
 import '../../../core/controller/session_controller.dart';
+import '../../../service/auth_manager.dart';
+import '../service/si_ids.dart';
 import '../../../service/local_database_service.dart';
 import '../../../service/master_data_sync_service.dart';
 import '../model/rst_list_response.dart';
@@ -20,6 +22,12 @@ class RstListController extends GetxController {
   final FailureService _failureService = FailureService();
 
   final RxList<RstItem> rstItems = <RstItem>[].obs;
+
+  /// SIC Inbox tab (Junior Engineer): failures whose SIC is waiting for me.
+  final RxList<RstItem> sicInboxItems = <RstItem>[].obs;
+
+  /// 0 = RST list, 1 = SIC Inbox.
+  final RxInt activeTab = 0.obs;
   final RxString searchQuery = "".obs;
   final RxBool isLoading = false.obs;
   final RxString errorMessage = "".obs;
@@ -31,10 +39,14 @@ class RstListController extends GetxController {
   /// The PPIO creates, assigns and closes RST failures.
   bool get isPpio => SessionController.isRstPpioRole(_role);
 
+  /// The SIC Inbox tab is only for the Junior Engineer.
+  bool get isJe => SessionController.isRstJeRole(_role);
+
   List<RstItem> get filteredRstItems {
-    if (searchQuery.value.trim().isEmpty) return rstItems;
+    final source = (activeTab.value == 1 && isJe) ? sicInboxItems : rstItems;
+    if (searchQuery.value.trim().isEmpty) return source;
     final q = searchQuery.value.trim().toLowerCase();
-    return rstItems.where((item) {
+    return source.where((item) {
       final code = (item.notificationCode ?? '').toLowerCase();
       final plant = (item.plantName ?? '').toLowerCase();
       final trainSet = (item.trainSetNo ?? '').toLowerCase();
@@ -90,6 +102,12 @@ class RstListController extends GetxController {
     return false;
   }
 
+  bool _latestIsSicAssigned(Map<String, dynamic> record) {
+    final h = record['jiAssgineNotificationHistory'];
+    if (h is! List || h.isEmpty || h.first is! Map) return false;
+    return '${(h.first as Map)['statusName'] ?? ''}'.trim().toLowerCase() == 'sic assigned';
+  }
+
   Future<void> _loadFromCache() async {
     {
       final rows = await _db.getRstFailureCache();
@@ -113,6 +131,9 @@ class RstListController extends GetxController {
           continue;
         }
         if (!_visibleForRole(record)) continue;
+        // JE: once the SIC is assigned (latest history entry) the failure
+        // belongs to the SIC person; it leaves the JE's RST list.
+        if (isJe && _latestIsSicAssigned(record)) continue;
         items.add(RstRecordMapper.toListItem(
           record,
           pendingAction: row['pendingAction'] as String?,
@@ -120,7 +141,66 @@ class RstListController extends GetxController {
         ));
       }
       rstItems.assignAll(items);
+
+      // SIC Inbox: SIC required, the work done (Part F open), and a SIC row
+      // that is mine and not finished.
+      final me = int.tryParse(await AuthManager().getUserId() ?? '') ?? 0;
+      final inbox = <RstItem>[];
+      if (isJe) {
+        for (final row in rows) {
+          final record = Map<String, dynamic>.from(row['record'] as Map);
+          final failure = record['failure'];
+          if (failure is! Map) continue;
+          if (RstRecordMapper.asBool(failure['isDeleted']) == true) continue;
+          if (RstRecordMapper.asBool(failure['isSICReq']) != true) continue;
+          if (RstRecordMapper.asBool(failure['isSICWorkCompletion']) == true) continue;
+          if (RstRecordMapper.asBool(failure['isWorkCompletion']) != true) continue;
+          final sic = record['sicDetails'];
+          final mine = sic is List &&
+              sic.any((e) =>
+                  e is Map &&
+                  RstRecordMapper.asInt(e['isDeleted']) != 1 &&
+                  RstRecordMapper.asBool(e['isDeleted']) != true &&
+                  RstRecordMapper.asInt(e['responsiblePersonId']) == me);
+          if (!mine) continue;
+          inbox.add(RstRecordMapper.toListItem(
+            record,
+            pendingAction: row['pendingAction'] as String?,
+            pendingError: row['pendingError'] as String?,
+          ));
+        }
+      }
+      sicInboxItems.assignAll(inbox);
     }
+  }
+
+  /// The encrypted failure id the close / delete calls need (web: JobCardNo).
+  /// Order: the list item, any id-like field of the saved record, the server's RST
+  /// list, as the web does (online, short wait). Falls back to the plain id.
+  Future<String> _encryptedTarget(RstItem item) async {
+    final direct = (item.notificationEncryptId ?? '').trim();
+    if (direct.isNotEmpty && direct != '${item.notificationId}') return direct;
+    final nid = item.notificationId ?? 0;
+    try {
+      for (final row in await _db.getRstFailureCache()) {
+        final f = (row['record'] as Map)['failure'];
+        if (f is Map && RstRecordMapper.asInt(f['notificationId']) == nid) {
+          final v = encryptedIdFromSiFailure(f, nid);
+          if (v != null) return v;
+        }
+      }
+    } catch (e) {
+      failureLog('_encryptedTarget cache: $e');
+    }
+    try {
+      final v = await _failureService
+          .findRstEncryptedId(nid)
+          .timeout(const Duration(seconds: 15));
+      if (v != null) return v;
+    } catch (e) {
+      failureLog('_encryptedTarget online: $e');
+    }
+    return _target(item);
   }
 
   String _target(RstItem item) =>
@@ -131,6 +211,7 @@ class RstListController extends GetxController {
   /// Part G: the PPIO closes a failure the Junior Engineer has completed.
   Future<void> closeFailure(RstItem item) async {
     final userId = await _failureService.getUserId();
+    final target = await _encryptedTarget(item);
     await _run(
       item,
       RstOfflineService.actionClose,
@@ -140,7 +221,7 @@ class RstListController extends GetxController {
         asJson: true,
         notificationId: item.notificationId ?? 0,
         body: {
-          'JobCardNo': _target(item),
+          'JobCardNo': target,
           'AssignedUserId': 0,
           'CreatedBy': userId,
         },
@@ -151,6 +232,7 @@ class RstListController extends GetxController {
 
   Future<void> deleteFailure(RstItem item) async {
     final userId = await _failureService.getUserId();
+    final target = await _encryptedTarget(item);
     await _run(
       item,
       RstOfflineService.actionDelete,
@@ -161,7 +243,7 @@ class RstListController extends GetxController {
         notificationId: item.notificationId ?? 0,
         body: {
           'NotificationId': 0,
-          'NotificationEncryptId': _target(item),
+          'NotificationEncryptId': target,
           'UserId': userId,
           'Description': 'Deleted By User',
         },

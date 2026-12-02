@@ -253,6 +253,8 @@ class FailureService {
               : je['actualFailureOccuranceOn'],
       'systems': je['systems'],
       'subSystems': je['subSystems'],
+      'plantId': je['plantId'],
+      'workCenter': je['workCenter'],
       'frequency': je['freq'],
       'statusId': latest?['statusId'] ?? je['statusId'] ?? 0,
       'mainStatusName': (je['statusName']?.toString().isNotEmpty ?? false)
@@ -636,6 +638,16 @@ class FailureService {
     }
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     return '${body['responseMessage'] ?? ''}';
+  }
+
+
+  Future<String> saveSicCheckList(Map<String, dynamic> body) async {
+    final response = await _apiClient.post(AppUrls.saveSicCheckListsDetails, body: body);
+    if (response.statusCode != 200) {
+      throw Exception('Server error: ${response.statusCode}');
+    }
+    final b = jsonDecode(response.body) as Map<String, dynamic>;
+    return '${b['responseMessage'] ?? ''}';
   }
   /// Returns the fault list for the given object-part ID.
   Future<List<LabelValue>> getFaults(String objectPartId) async {
@@ -2061,6 +2073,47 @@ class FailureService {
   }
 
 
+  Future<String?> findRstEncryptedId(int notificationId) async {
+    final userId = await _userId();
+    final today = DateTime.now();
+    String d(DateTime t) => DateFormat('yyyy-MM-dd').format(t);
+    // The web builds this body in rstNotificationListPpioPayload (not known
+    // here): try the likely shapes until the server accepts one.
+    final bodies = <Map<String, dynamic>>[
+      {'Id': '0', 'UserId': userId, 'Action': 'getRSTNotificationListPPIO'},
+      {
+        'Id': '0',
+        'UserId': userId,
+        'Action': 'getRSTNotificationListPPIO',
+        'StartDate': '',
+        'EndDate': '',
+      },
+      {
+        'Id': '0',
+        'UserId': userId,
+        'Action': 'getRSTNotificationListPPIO',
+        'StartDate': d(today.subtract(const Duration(days: 365))),
+        'EndDate': d(today),
+      },
+    ];
+    for (final b in bodies) {
+      final response = await _apiClient.post(AppUrls.rstNotificationListPpio, body: b);
+      if (response.statusCode != 200) continue;
+      final body = jsonDecode(response.body);
+      final out = body is Map ? body['responseOutput'] : null;
+      final rows = out is Map ? out.values : (out is List ? out : const []);
+      for (final r in rows) {
+        if (r is Map && '${r['notificationId']}' == '$notificationId') {
+          final v = '${r['notificationEncryptId'] ?? ''}'.trim();
+          if (v.isNotEmpty) return v;
+        }
+      }
+      if (rows.isNotEmpty) return null; // list accepted, failure not in it
+    }
+    return null;
+  }
+
+
 
 
   // ── RST (offline copy + create / assign / queued replay) ───────────────────
@@ -2743,6 +2796,11 @@ class FailureService {
   /// from GetAllFailuresTransactionData (siFailureList has the full details),
   /// so no details call is made for a failure that is in it. Only a failure
   /// that is not in the local copy is looked up on the server.
+  /// The stored copy of a maintenance failure (null when there is none); never
+  /// calls the server.
+  Future<FailureDetailResponse?> maintenanceLocalDetails(List<String> ids) async =>
+      (await _siLocalDetails(ids))?.response;
+
   Future<FailureDetailResponse> getMaintenanceFailureDetails(
       List<String> ids, {bool allowLocal = true}) async {
     final local = allowLocal ? await _siLocalDetails(ids) : null;

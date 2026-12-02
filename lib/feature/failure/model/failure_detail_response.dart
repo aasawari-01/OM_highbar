@@ -299,6 +299,10 @@ class CreateVMModel {
   final bool? isOHEReq;
   final bool? isJointInspectionReq;
   final bool? isHardwareReplaced;
+  /// Plant of the failure (store locations of the JE spare part are filtered by it).
+  final int? plantId;
+  /// Work center of the failure (filters the JE cause / root cause lists).
+  final String? workCenter;
   final bool? isSICReq;
   final bool? isPTWReq;
   final int? failureTypeId;
@@ -390,6 +394,8 @@ class CreateVMModel {
     this.isOHEReq,
     this.isJointInspectionReq,
     this.isHardwareReplaced,
+    this.plantId,
+    this.workCenter,
     this.isSICReq,
     this.isPTWReq,
     this.failureTypeId,
@@ -500,6 +506,8 @@ class CreateVMModel {
       isOHEReq: json['isOHEReq'] as bool?,
       isJointInspectionReq: json['isJointInspectionReq'] as bool?,
       isHardwareReplaced: json['isHardwareReplaced'] as bool?,
+      plantId: int.tryParse('${json['plantId'] ?? ''}'),
+      workCenter: json['workCenter']?.toString(),
       isSICReq: json['isSICReq'] as bool?,
       isPTWReq: json['isPTWReq'] as bool?,
       failureTypeId: json['failureTypeId'] as int?,

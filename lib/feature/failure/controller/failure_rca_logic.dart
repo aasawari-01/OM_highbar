@@ -16,7 +16,20 @@ mixin FailureRcaLogic on GetxController, FailureFormState {
   final selectedPopupAction = RxnString();
   final isExpandedRca = <int, bool>{}.obs;
 
+  String _dupKey(dynamic v) => (v ?? '').toString().trim().toLowerCase();
+
   void addRcaDetail() {
+    // Junior Engineer: one RCA per failure category.
+    if (isJE) {
+      final cat = _dupKey(selectedRcaFailureCategory.value);
+      if (cat.isNotEmpty &&
+          rcaDetailsList.any((r) => _dupKey(r['failureCategory']) == cat)) {
+        showErrorDialog(
+            'RCA for this Failure Category is already added. Select a different Failure Category.');
+        selectedRcaFailureCategory.value = null; // the form field is reset too
+        return;
+      }
+    }
     final failureCategoryId = rcaFailureCategoryList
         .firstWhere((e) => e.label == selectedRcaFailureCategory.value,
         orElse: () => LabelValue(value: "0"))
@@ -123,7 +136,26 @@ mixin FailureRcaLogic on GetxController, FailureFormState {
     rcaDetailsList.refresh();
   }
 
-  void addToTempRootCauses() {
+  void addToTempRootCauses({int? rcaIndex}) {
+    // Junior Engineer: the same Cause + Root Cause cannot be added twice.
+    if (isJE) {
+      final cause = _dupKey(selectedPopupCause.value);
+      final root = _dupKey(selectedPopupRootCause.value);
+      final text = _dupKey(popupCauseTextController.text);
+      bool same(Map e) =>
+          _dupKey(e['cause']) == (cause.isEmpty ? 'n/a' : cause) &&
+          _dupKey(e['rootCause']) == (root.isEmpty ? 'n/a' : root) &&
+          (cause.isNotEmpty || root.isNotEmpty || _dupKey(e['causeText']) == text);
+      final existing = <Map>[
+        ...tempPopupRootCauses,
+        if (rcaIndex != null && rcaIndex < rcaDetailsList.length)
+          ...List<Map>.from(rcaDetailsList[rcaIndex]['rootCauses'] ?? const []),
+      ];
+      if (existing.any(same)) {
+        showErrorDialog('This Cause and Root Cause combination is already added.');
+        return;
+      }
+    }
     final causeId = causeList
         .firstWhere((e) => e.label == selectedPopupCause.value,
         orElse: () => LabelValue(value: "0"))
@@ -156,7 +188,24 @@ mixin FailureRcaLogic on GetxController, FailureFormState {
     popupRootCauseFiles.clear();
   }
 
-  void addToTempActionTakens() {
+  void addToTempActionTakens({int? rcaIndex}) {
+    // Junior Engineer: the same Action Taken cannot be added twice.
+    if (isJE) {
+      final action = _dupKey(selectedPopupAction.value);
+      final text = _dupKey(popupActionTextController.text);
+      bool same(Map e) =>
+          _dupKey(e['actionTaken']) == (action.isEmpty ? 'n/a' : action) &&
+          (action.isNotEmpty || _dupKey(e['actionTakenText']) == text);
+      final existing = <Map>[
+        ...tempPopupActionTakens,
+        if (rcaIndex != null && rcaIndex < rcaDetailsList.length)
+          ...List<Map>.from(rcaDetailsList[rcaIndex]['actionTakens'] ?? const []),
+      ];
+      if (existing.any(same)) {
+        showErrorDialog('This Action Taken is already added.');
+        return;
+      }
+    }
     final actionTakenId = actionTakenList
         .firstWhere((e) => e.label == selectedPopupAction.value,
         orElse: () => LabelValue(value: "0"))

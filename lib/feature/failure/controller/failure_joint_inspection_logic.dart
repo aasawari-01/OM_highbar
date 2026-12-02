@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:om_mobile/feature/failure/view/shared/failure_toast.dart';
 import 'package:om_mobile/feature/failure/service/failure_log.dart';
 import 'package:flutter/material.dart';
@@ -176,6 +177,7 @@ mixin FailureJointInspectionLogic on GetxController, FailureFormState {
             assginedUser: assignedUser,
             deptName: deptName,
             statusName: 'Pending Sync',
+            assginedOn: DateFormat('dd/MM/yyyy hh:mm a').format(DateTime.now()),
             type: 'AddNewJointInspection',
             createdBy: userId,
             createdByName: userName,

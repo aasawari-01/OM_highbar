@@ -17,6 +17,7 @@ import '../../../../service/master_data_sync_service.dart';
 import '../shared/failure_toast.dart';
 import '../../service/rst_offline_service.dart';
 import 'ibl_request_sheet.dart';
+import '../shared/failure_confirm.dart';
 
 class RstListScreen extends StatefulWidget {
   const RstListScreen({super.key});
@@ -116,11 +117,53 @@ class _RstListScreenState extends State<RstListScreen> {
                   autofocus: true,
                 ),
               ),
+            _buildTabs(),
             Expanded(child: _buildRstListContent()),
           ],
         ),
       ),
     );
+  }
+
+  /// RST List / SIC Inbox tabs; the SIC Inbox is only for the Junior Engineer.
+  Widget _buildTabs() {
+    return Obx(() {
+      if (!controller.isJe) return const SizedBox.shrink();
+      Widget tab(int i, String label, int count) {
+        final on = controller.activeTab.value == i;
+        return Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => controller.activeTab.value = i,
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                      color: on ? AppColors.orangeColor : Colors.transparent, width: 2),
+                ),
+              ),
+              child: Center(
+                child: CustText(
+                  name: '$label ($count)',
+                  size: 14,
+                  fontWeightName: on ? FontWeight.bold : FontWeight.normal,
+                  color: on ? AppColors.orangeColor : AppColors.textDarkSecondary,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(AppConstants.elementSpacing, 8, AppConstants.elementSpacing, 0),
+        child: Row(children: [
+          tab(0, 'RST List', controller.rstItems.length),
+          tab(1, 'SIC Inbox', controller.sicInboxItems.length),
+        ]),
+      );
+    });
   }
 
   Widget _buildRstListContent() {
@@ -149,7 +192,7 @@ class _RstListScreenState extends State<RstListScreen> {
       if (controller.filteredRstItems.isEmpty) {
         return const Center(
           child: Text(
-            'No RST items found',
+            'No items found',
             style: TextStyle(fontSize: 16, color: Colors.grey),
           ),
         );
@@ -171,13 +214,10 @@ class _RstListScreenState extends State<RstListScreen> {
   Widget _buildRstCard(RstItem rstItem) {
     return GestureDetector(
       onTap: () async {
-        if (rstItem.isOfflineCreate) {
-          FailureToast.show('Waiting to be sent',
-              'This failure was created without internet. Open it after it is synced.');
-          return;
-        }
+        final fromSicInbox = controller.isJe && controller.activeTab.value == 1;
         await Get.to(() => RstFailureScreen(
           notificationId: rstItem.notificationId,
+          sicMode: fromSicInbox,
         ));
         controller.fetchRstList();
       },
@@ -295,17 +335,9 @@ class _RstListScreenState extends State<RstListScreen> {
   }
 
   Future<void> _confirm(String question, Future<void> Function() onYes) async {
-    final yes = await Get.defaultDialog<bool>(
-      title: 'Confirm',
-      middleText: question,
-      textConfirm: 'Yes',
-      textCancel: 'No',
-      confirmTextColor: Colors.white,
-      buttonColor: AppColors.orangeColor,
-      onConfirm: () => Get.back(result: true),
-      onCancel: () {},
-    );
-    if (yes == true) await onYes();
+    final yes = await showFailureConfirm(question,
+        destructive: question.toLowerCase().contains('delete'));
+    if (yes) await onYes();
   }
 
   Widget _buildLabelValue(String label, String value) {

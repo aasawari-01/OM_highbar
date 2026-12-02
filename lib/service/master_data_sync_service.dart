@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show File;
+import 'dart:io' show File, Socket;
 import 'dart:math';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
@@ -15,6 +15,7 @@ import '../feature/failure/controller/failure_list_controller.dart';
 import '../core/controller/global_master_data_controller.dart';
 import '../core/controller/session_controller.dart';
 import '../core/models/master_data_response.dart';
+import '../feature/failure/view/shared/failure_toast.dart';
 import 'local_database_service.dart';
 import 'network_service/network_errors.dart';
 import '../feature/failure/service/si_offline_service.dart';
@@ -690,11 +691,25 @@ class MasterDataSyncService extends GetxController {
     });
   }
 
+
+  Future<bool> _serverReachable() async {
+    try {
+      final u = Uri.parse(AppUrls.baseUrl);
+      final socket = await Socket.connect(u.host, u.hasPort ? u.port : (u.scheme == 'https' ? 443 : 80),
+          timeout: const Duration(seconds: 3));
+      socket.destroy();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Syncs pending failure submissions when internet becomes available
   Future<void> syncPendingSubmissions({bool force = false}) async {
     final pendingSubmissions = await _dbService.getPendingSubmissions();
     if (pendingSubmissions.isEmpty) return;
     if (force) _retryAfter.clear();
+    if (!await _serverReachable()) return;
 
     await _executeSyncTask('Syncing pending submissions...', () async {
       int syncedCount = 0;
@@ -1147,7 +1162,7 @@ class MasterDataSyncService extends GetxController {
                   where: 'id = ?', whereArgs: [-sid]);
             }
             resync = true;
-            Get.snackbar(
+            FailureToast.show(
               'Not sent',
               '${SiOfflineService.label(action)} could not be sent: $reason',
               backgroundColor: AppColors.red,
@@ -1204,7 +1219,7 @@ class MasterDataSyncService extends GetxController {
           if (stationFailed > 0)
             '$stationFailed could not be sent. Open the list to retry or discard.',
         ];
-        Get.snackbar(
+        FailureToast.show(
           stationFailed > 0 ? 'Sync finished with errors' : 'Sync Complete',
           lines.join('\n'),
           backgroundColor: stationFailed > 0 ? AppColors.red : AppColors.green,
@@ -1220,7 +1235,7 @@ class MasterDataSyncService extends GetxController {
           if (depotFailed > 0)
             '$depotFailed could not be sent. Open the list to retry or discard.',
         ];
-        Get.snackbar(
+        FailureToast.show(
           depotFailed > 0 ? 'Sync finished with errors' : 'Sync Complete',
           lines.join('\n'),
           backgroundColor: depotFailed > 0 ? AppColors.red : AppColors.green,
@@ -1236,7 +1251,7 @@ class MasterDataSyncService extends GetxController {
           if (depotActFailed > 0)
             '$depotActFailed could not be sent. Open the list to retry or discard.',
         ];
-        Get.snackbar(
+        FailureToast.show(
           depotActFailed > 0 ? 'Sync finished with errors' : 'Sync Complete',
           lines.join('\n'),
           backgroundColor: depotActFailed > 0 ? AppColors.red : AppColors.green,
@@ -1252,7 +1267,7 @@ class MasterDataSyncService extends GetxController {
           if (ackFailed > 0)
             '$ackFailed could not be sent. Open the list to retry or discard.',
         ];
-        Get.snackbar(
+        FailureToast.show(
           ackFailed > 0 ? 'Sync finished with errors' : 'Sync Complete',
           lines.join('\n'),
           backgroundColor: ackFailed > 0 ? AppColors.red : AppColors.green,
@@ -1269,7 +1284,7 @@ class MasterDataSyncService extends GetxController {
           if (siFailed > 0)
             '$siFailed could not be sent. Open the list to retry or discard.',
         ];
-        Get.snackbar(
+        FailureToast.show(
           siFailed > 0 ? 'Sync finished with errors' : 'Sync Complete',
           lines.join('\n'),
           backgroundColor: siFailed > 0 ? AppColors.red : AppColors.green,
@@ -1285,7 +1300,7 @@ class MasterDataSyncService extends GetxController {
           if (occFailed > 0)
             '$occFailed could not be sent. Open the list to retry or discard.',
         ];
-        Get.snackbar(
+        FailureToast.show(
           occFailed > 0 ? 'Sync finished with errors' : 'Sync Complete',
           lines.join('\n'),
           backgroundColor: occFailed > 0 ? AppColors.red : AppColors.green,
@@ -1301,7 +1316,7 @@ class MasterDataSyncService extends GetxController {
           if (rstFailed > 0)
             '$rstFailed could not be sent. Open the list to retry or discard.',
         ];
-        Get.snackbar(
+        FailureToast.show(
           rstFailed > 0 ? 'Sync finished with errors' : 'Sync Complete',
           lines.join('\n'),
           backgroundColor: rstFailed > 0 ? AppColors.red : AppColors.green,
@@ -1310,7 +1325,7 @@ class MasterDataSyncService extends GetxController {
         );
       }
       if (syncedCount > stationSynced + siSynced + ackSynced + depotSynced + occSynced + depotActSynced +rstSynced) {
-        Get.snackbar(
+        FailureToast.show(
           'Sync Complete',
           'Successfully synced ${syncedCount - stationSynced - siSynced - ackSynced - depotSynced - occSynced - depotActSynced-rstSynced} pending submissions',
           backgroundColor: AppColors.green,

@@ -134,5 +134,6 @@ class AppUrls {
   /// IBL (power block) request made from the RST list: dropdown lists + create.
   static const String getIblRequestDetails = 'IBLRequest/getIBLRequestDetails';
   static const String insertIblRequest = 'IBLRequest/InsertIBLRequest';
-
+  static const String rstNotificationListPpio = 'CorrectiveNotification/getRSTNotificationListPPIO';
+  static const String saveSicCheckListsDetails = 'JECorrectivesMaintenance/SaveSICCheckListsDetails';
 }

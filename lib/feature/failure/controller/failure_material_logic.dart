@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../core/models/label_value.dart';
+import '../view/shared/failure_toast.dart';
 import 'failure_form_state.dart';
 
 mixin FailureMaterialLogic on GetxController, FailureFormState {
@@ -128,7 +129,7 @@ mixin FailureMaterialLogic on GetxController, FailureFormState {
             e.key != editingReplacedMaterialIndex.value &&
             '${e.value['materialCode'] ?? ''}'.trim().toLowerCase() == code);
         if (dup) {
-          Get.snackbar('Already added',
+          FailureToast.show('Already added',
               'This material is already added. Select a different material.',
               snackPosition: SnackPosition.BOTTOM);
           return;

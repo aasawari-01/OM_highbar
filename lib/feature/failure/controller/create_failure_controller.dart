@@ -488,6 +488,8 @@ class CreateFailureController extends GetxController
       _lookupFuture ??= _fetchLookupDataForNewFailure();
 
   Future<void> _fetchLookupDataForNewFailure() async {
+    // Section Incharge: no online lookup, every list comes from local data.
+    if (isSectionIncharge) return;
     try {
       failureLog("loadLookupDataForNewFailure: Calling lookup API");
       final result = await _failureService.getLookupCreateCorrNotification();
@@ -1009,6 +1011,12 @@ class CreateFailureController extends GetxController
     ptwNumberController.text = text(je['ptwNo']);
     isSparePartReplaced.value = list('jeMaterialReq').any((m) =>
         m is Map && ((int.tryParse('${m['materialid']}') ?? 0) > 0));
+    _applyJiFailureTypeAndMaterial(
+      type: firstText([raw['failureType'], je['failureType']]),
+      hardwareReplaced:
+          raw['isHardwareReplaced'] == true || je['isHardwareReplaced'] == true,
+      materials: list('jointInspectionMaterial'),
+    );
 
     isServiceAffected.value = je['isServiceAffected'] == true;
     trainDelayMinController.text = text(je['trainDelayInMin']);
@@ -1128,6 +1136,30 @@ class CreateFailureController extends GetxController
     }
   }
 
+  /// Joint inspection screen: the Failure Type and the replaced spare parts
+  /// (material description, material quantity, used qty) the JE saved, shown
+  /// read-only.
+  void _applyJiFailureTypeAndMaterial({
+    required String type,
+    required bool hardwareReplaced,
+    required dynamic materials,
+  }) {
+    if (type.isNotEmpty) selectedMaterialType.value = type;
+    final rows = materials is List ? materials.whereType<Map>().toList() : const [];
+    replacedMaterialsList.assignAll([
+      for (final m in rows)
+        {
+          'materialCode': '${m['materialDescs'] ?? ''}',
+          'materialName': '${m['materialDescs'] ?? ''}',
+          'requiredQty': '${m['materialQuantity'] ?? ''}',
+          'usedQty': '${m['usedQty'] ?? ''}',
+        }
+    ]);
+    if (replacedMaterialsList.isNotEmpty || hardwareReplaced) {
+      isSparePartReplaced.value = true;
+    }
+  }
+
   /// Label for an id inside one of the {label,value} lists of the response.
   String _labelFromList(dynamic list, dynamic id) {
     if (list is! List || id == null) return '';
@@ -1219,6 +1251,11 @@ class CreateFailureController extends GetxController
     isPtwRequired.value = je['isPTWReq'] == true;
     ptwNumberController.text = je['ptwNo']?.toString() ?? '';
     isSparePartReplaced.value = je['isHardwareReplaced'] == true;
+    _applyJiFailureTypeAndMaterial(
+      type: (je['failureType'] ?? '').toString().trim(),
+      hardwareReplaced: je['isHardwareReplaced'] == true,
+      materials: output['jointInspectionMaterial'],
+    );
 
     isServiceAffected.value = je['isServiceAffected'] == true;
     trainDelayMinController.text = je['trainDelayInMin']?.toString() ?? '';
@@ -2299,6 +2336,10 @@ class CreateFailureController extends GetxController
           isServiceAffected.value = model.isServiceAffected ?? false;
           isJointInspection.value = model.isJointInspectionReq ?? false;
           isSparePartReplaced.value = model.isHardwareReplaced ?? false;
+          if (isJE) {
+            _setJePlant(model.plantId);
+            jeWorkCenter = (model.workCenter ?? '').trim();
+          }
           isPtwRequired.value = model.isPTWReq ?? false;
           ptwNumberController.text = model.ptwNo ?? "";
 
@@ -4405,6 +4446,12 @@ class CreateFailureController extends GetxController
       return;
     }
 
+    // Section Incharge: the saved master data only, no call to the server.
+    if (isSectionIncharge) {
+      await _fmecaPairsFromLocalData(funcLocId);
+      return;
+    }
+
     try {
       final session = Get.find<SessionController>();
       final apiClient = ApiClient();
@@ -4442,10 +4489,30 @@ class CreateFailureController extends GetxController
       } else {
         failureLog(
             'fetchFmecaSystemSubsystemByFuncLoc: API error ${response.statusCode}');
-        _applyFmecaSystemSubsystemPairs([]);
+        await _fmecaPairsFromLocalData(funcLocId);
       }
     } catch (e) {
       failureLog('fetchFmecaSystemSubsystemByFuncLoc: Error $e');
+      await _fmecaPairsFromLocalData(funcLocId);
+    }
+  }
+
+  /// No server: the system / sub system pairs of the functional location from
+  /// the saved master data.
+  Future<void> _fmecaPairsFromLocalData(String funcLocId) async {
+    try {
+      final id = int.tryParse(funcLocId) ?? 0;
+      // Business area + the selected department(s) + the functional location.
+      final ctx = await _offlineDropdownContext();
+      final pairs = id > 0
+          ? await LocalDatabaseService().getFailureSystemPairsForFunctionalLocation(
+              id,
+              businessArea: ctx.ba,
+              departmentWorkCenters: ctx.wcs.whereType<String>().toList())
+          : <Map<String, dynamic>>[];
+      _applyFmecaSystemSubsystemPairs(pairs);
+    } catch (e) {
+      failureLog('_fmecaPairsFromLocalData: $e');
       _applyFmecaSystemSubsystemPairs([]);
     }
   }
@@ -4520,6 +4587,24 @@ class CreateFailureController extends GetxController
         selectedFmecaSubsystem.value = uniqueSubsystems.values.first.value;
         fmecaSubsystemReadOnly.value = true;
       }
+    }
+  }
+
+  @override
+  void loadFmecaSubsystemsFromPairs(String? system) {
+    final sys = (system ?? '').trim();
+    final subs = <String, LabelValue>{};
+    if (sys.isNotEmpty) {
+      for (final p in _occFmecaPairs) {
+        if (p['system']?.toString().trim() != sys) continue;
+        final sub = p['subSystem']?.toString().trim() ?? '';
+        if (sub.isNotEmpty) subs[sub] = LabelValue(label: sub, value: sub);
+      }
+    }
+    fmecaSubsystemList.assignAll(subs.values.toList());
+    if (subs.length == 1) {
+      selectedFmecaSubsystem.value = subs.values.first.label ?? '';
+      fmecaSubsystemController.text = subs.values.first.label ?? '';
     }
   }
 
@@ -4680,9 +4765,17 @@ class CreateFailureController extends GetxController
     await super.filterRcaFailureCategoriesBySystem();
   }
 
+  /// Work center the JE cause / root cause lists are filtered by: the
+  /// failure's own, else the selected department's.
+  String _jeRcaWorkCenter() => jeWorkCenter.isNotEmpty
+      ? jeWorkCenter
+      : (getCurrentWorkCenterFromDept() ?? '');
+
   Future<void> _loadRcaCausesLocal(String? failureCategoryId) async {
-    final rows = await LocalDatabaseService()
-        .getRcaCauseOptions(int.tryParse(failureCategoryId ?? '') ?? 0);
+    final rows = await LocalDatabaseService().getRcaCauseOptions(
+        int.tryParse(failureCategoryId ?? '') ?? 0,
+        workCenter: _jeRcaWorkCenter(),
+        businessArea: await AuthManager().getBusinessArea() ?? 0);
     causeList.assignAll([
       for (final r in rows)
         LabelValue(label: r['label'] as String, value: r['id'] as String),
@@ -4725,7 +4818,9 @@ class CreateFailureController extends GetxController
             causeList.firstWhereOrNull((e) => e.label == causeLabel)?.value ??
                 '') ??
         0;
-    final rows = await LocalDatabaseService().getRcaRootCauseOptions(causeId);
+    final rows = await LocalDatabaseService().getRcaRootCauseOptions(causeId,
+        workCenter: _jeRcaWorkCenter(),
+        businessArea: await AuthManager().getBusinessArea() ?? 0);
     popupRootCauseList.assignAll([
       for (final r in rows)
         LabelValue(label: r['label'] as String, value: r['id'] as String),
@@ -5356,6 +5451,30 @@ class CreateFailureController extends GetxController
   /// department / location / functional-location handlers then use the APIs.
   bool siApiMode = false;
 
+  // ---- JE spare part: store locations of the failure's plant ----------------
+  /// Plant of the opened JE failure (from its details); 0 = unknown.
+  final jePlantId = 0.obs;
+  /// Work center of the opened JE failure (response `workCenter`).
+  String jeWorkCenter = '';
+  final RxMap<String, int> _storePlants = <String, int>{}.obs;
+
+  Future<void> _setJePlant(int? plant) async {
+    jePlantId.value = plant ?? 0;
+    if (jePlantId.value > 0 && _storePlants.isEmpty) {
+      _storePlants.assignAll(await LocalDatabaseService().getStorePlants());
+    }
+  }
+
+  /// Store Location dropdown items. JE with a known plant: only the store
+  /// locations of that plant (StoreLocation.db Plant column); else all.
+  List<LabelValue> get storeLocationOptions {
+    final plant = jePlantId.value;
+    if (!isJE || plant <= 0 || _storePlants.isEmpty) return storageLocationList;
+    return storageLocationList
+        .where((e) => _storePlants[e.value ?? ''] == plant)
+        .toList();
+  }
+
   /// Priority, department, location, notification type and failure category
   /// from GetLookupCreateCorrNotification. Person responsible, functional
   /// location, system / sub system and equipment follow the selections.
@@ -5397,6 +5516,20 @@ class CreateFailureController extends GetxController
     siApiMode = true;
     await _initFuture;
     await _loadLocalPriorityDeptLocation();
+    // Section Incharge: only the departments assigned to the logged-in user
+    // (login master data), not every department.
+    if (isSectionIncharge && Get.isRegistered<SessionController>()) {
+      final assigned = Get.find<SessionController>()
+          .departments
+          .map((d) => d.deptId)
+          .whereType<int>()
+          .toSet();
+      if (assigned.isNotEmpty) {
+        departmentList.assignAll(departmentList
+            .where((d) => assigned.contains(int.tryParse(d.value ?? '')))
+            .toList());
+      }
+    }
     // The form lists locationList but resolves ids through locationTypeList.
     final locations = locationTypeList.toList();
     locationList.assignAll(locations);
@@ -5557,6 +5690,9 @@ class CreateFailureController extends GetxController
           (model.subSystems ?? '').isNotEmpty) {
         selectedFmecaSubsystem.value = model.subSystems;
         fmecaSubsystemController.text = model.subSystems!;
+        // The form's Subsystem box reads subsystemController (as System
+        // reads systemController above).
+        subsystemController.text = model.subSystems!;
       }
 
       // Equipment number
@@ -6169,6 +6305,7 @@ class CreateFailureController extends GetxController
 
     // Check API as fallback/enrichment if functionalLocationId is present
     if (!localOnly &&
+        !isSectionIncharge &&
         functionalLocationId != null &&
         functionalLocationId.trim().isNotEmpty) {
       final cleanCode = functionalLocationId.contains(' - ')
@@ -6689,6 +6826,24 @@ class CreateFailureController extends GetxController
       final FailureDetailResponse result;
       if (offlineResult != null) {
         result = offlineResult;
+      } else if (isSectionIncharge) {
+        // Section Incharge: only the stored copy (GetAllFailuresTransactionData),
+        // no call to the server.
+        final stored = await _failureService.maintenanceLocalDetails([
+          failureNo,
+          item?.id?.toString() ?? '',
+          item?.notificationCode ?? '',
+          code ?? '',
+        ]);
+        if (stored == null) {
+          if (item != null) {
+            await _populateMaintenanceFromListItem(item);
+          } else {
+            errorMessage.value = 'Failure details not found';
+          }
+          return;
+        }
+        result = stored;
       } else {
         try {
           result = await _failureService.getMaintenanceFailureDetails([
@@ -6930,7 +7085,7 @@ class CreateFailureController extends GetxController
       var images = output.getImageBefor ?? const <Map<String, dynamic>>[];
       // The local copy has no image list: ask the server for it (a failure
       // that is not created offline).
-      if (images.isEmpty && offlineResult == null) {
+      if (images.isEmpty && offlineResult == null && !isSectionIncharge) {
         try {
           final remote = await _failureService.getMaintenanceFailureDetails([
             failureNo,
@@ -7239,7 +7394,7 @@ class CreateFailureController extends GetxController
   /// Station); Line, Train Set, Reported To, Train Operator, Reported By and
   /// Failure Category Type come from getFailureCreationDeptLocation, with
   /// local fallbacks where a local list exists.
-  Future<void> loadOccCreateDropdowns() async {
+  Future<void> loadOccCreateDropdowns({bool savedLookupsOnly = false}) async {
     pushLoading();
     // Chief Controller: every list comes from the API, nothing from local data.
     final apiOnly = isOccRoleUser;
@@ -7263,7 +7418,7 @@ class CreateFailureController extends GetxController
       // Category Type all come from this one API.
       Map<String, dynamic> deptLoc = <String, dynamic>{};
       try {
-        deptLoc = await _occLookups();
+        deptLoc = await _occLookups(savedOnly: savedLookupsOnly);
       } catch (e) {
         failureLog('loadOccCreateDropdowns: dept/location lookup failed: $e');
       }
@@ -8205,8 +8360,13 @@ class CreateFailureController extends GetxController
   /// Reported To, Line, Train Set, Reported By and Train Operator lists: from
   /// the server when it can be reached (and kept), otherwise the copy kept the
   /// last time.
-  Future<Map<String, dynamic>> _occLookups() async {
+  Future<Map<String, dynamic>> _occLookups({bool savedOnly = false}) async {
     final db = LocalDatabaseService();
+    if (savedOnly) {
+      // Opening a failure that is already stored: no call to the server.
+      final saved = await db.getOccLookup(OccOfflineService.lookupKey);
+      if (saved != null) return saved;
+    }
     try {
       final fresh = await _failureService
           .getOccDeptLocationLookups()
@@ -8240,6 +8400,12 @@ class CreateFailureController extends GetxController
     if (listId < 0) {
       final pending = await _occPendingCreateOutput(listId, item);
       if (pending != null) return pending;
+      throw Exception('Failure details not found');
+    }
+    if (isOccRoleUser) {
+      // Chief Controller: only what GetAllFailuresTransactionData stored.
+      final stored = await _occStoredOutput(listId);
+      if (stored != null) return stored;
       throw Exception('Failure details not found');
     }
     try {
@@ -8287,6 +8453,25 @@ class CreateFailureController extends GetxController
       'funcationLocation': item?.functionalLocation ?? '',
       'departmentName': item?.departmentName ?? '',
     };
+    // The names picked on the form (used when a list does not hold them).
+    final labels = queued['labels'] is Map
+        ? Map<String, dynamic>.from(queued['labels'] as Map)
+        : <String, dynamic>{};
+    String lab(String k) => _occStr(labels[k]);
+    if (lab('priority').isNotEmpty) d['priority'] = lab('priority');
+    if (lab('department').isNotEmpty) d['departmentName'] = lab('department');
+    if (lab('location').isNotEmpty) d['location'] = lab('location');
+    if (lab('functionalLocation').isNotEmpty) {
+      d['funcationLocation'] = lab('functionalLocation');
+    }
+    if (lab('reportedBy').isNotEmpty) d['failureReportedby'] = lab('reportedBy');
+    if (lab('createdDate').isNotEmpty) d['createdDate'] = lab('createdDate');
+    d['pendingReportedTo'] = lab('reportedTo');
+    d['pendingLine'] =
+        lab('line').isNotEmpty ? lab('line') : _occStr(item?.lineName);
+    d['pendingTrainSet'] = lab('trainSet');
+    d['pendingCategory'] = lab('category');
+    d['pendingTrainOperator'] = lab('trainOperator');
     // The photos picked offline (kept on this device until sent).
     final files = queued['files'];
     return {
@@ -8388,6 +8573,23 @@ class CreateFailureController extends GetxController
       'failureId': failureId,
       'body': body,
       'files': kept,
+      // What was picked, by name, so the failure opens with the same values
+      // without any list (kept next to the body, never sent).
+      'labels': {
+        'priority': selectedPriority.value ?? '',
+        'department': selectedDepartments.isNotEmpty
+            ? selectedDepartments.first
+            : (selectedDepartment.value ?? ''),
+        'location': selectedLocation.value ?? '',
+        'functionalLocation': selectedFunctionalLocation.value ?? '',
+        'reportedTo': selectedOccReportedTo.value ?? '',
+        'line': selectedOccLine.value ?? '',
+        'trainSet': selectedOccTrainSet.value ?? '',
+        'reportedBy': selectedFailureReportedBy.value ?? '',
+        'category': selectedFailureCategoryType.value ?? '',
+        'trainOperator': selectedOccTrainOperator.value ?? '',
+        'createdDate': DateTime.now().toIso8601String(),
+      },
     }, OccOfflineService.queueType);
 
     if (action == OccOfflineService.actionUpdate) {
@@ -8426,7 +8628,10 @@ class CreateFailureController extends GetxController
     try {
       // Chief Controller: lookup lists from the dept/location API. FMC / TPC /
       // CSS / RSC take them from the failure details response (below).
-      if (!isFmcUser) await loadOccCreateDropdowns();
+      // Chief Controller: the saved lists, no call to the server.
+      if (!isFmcUser) {
+        await loadOccCreateDropdowns(savedLookupsOnly: isOccRoleUser);
+      }
 
       final output = await _occDetailsOutput(id, item);
       final raw = output['getFailureCreationDetails'];
@@ -8528,17 +8733,29 @@ class CreateFailureController extends GetxController
       occLineDisplayController.text = _occStr(d['lineIdName']);
       occTrainSetDisplayController.text = _occStr(d['trainSetName']);
       // The OCC role edits these (FMC sees them read-only above).
+      String? pendingName(String k) =>
+          _occStr(d[k]).isEmpty ? null : _occStr(d[k]);
       selectedOccReportedTo.value =
-          _occLabelFor(occReportedToList, d['roleId']);
+          _occLabelFor(occReportedToList, d['roleId']) ??
+              pendingName('pendingReportedTo');
       final reportedToName =
       (selectedOccReportedTo.value ?? _occStr(d['roleName']))
           .trim()
           .toUpperCase();
       occLoadedReportedToIsOcc.value =
           reportedToName.isEmpty || reportedToName == 'OCC';
-      selectedOccLine.value = _occLabelFor(occLineList, d['lineId']);
+      selectedOccLine.value = _occLabelFor(occLineList, d['lineId']) ??
+          pendingName('pendingLine');
       selectedOccTrainSet.value =
-          _occLabelFor(occTrainSetList, d['trainSetId']);
+          _occLabelFor(occTrainSetList, d['trainSetId']) ??
+              pendingName('pendingTrainSet');
+      // The read-only view of Line / Train Set shows these texts.
+      if (occLineDisplayController.text.trim().isEmpty) {
+        occLineDisplayController.text = selectedOccLine.value ?? '';
+      }
+      if (occTrainSetDisplayController.text.trim().isEmpty) {
+        occTrainSetDisplayController.text = selectedOccTrainSet.value ?? '';
+      }
 
       // System / Sub System: fetch the valid pairs, then restore what was saved.
       final loadedSys =
@@ -8599,7 +8816,8 @@ class CreateFailureController extends GetxController
       }
 
       selectedFailureCategoryType.value =
-          _occLabelFor(occFailureCategoryList, d['failureCategoryTypeId']);
+          _occLabelFor(occFailureCategoryList, d['failureCategoryTypeId']) ??
+              pendingName('pendingCategory');
       occCategoryOtherController.text = _occStr(d['failureCategoryTypeText']);
 
       // Trip
@@ -8610,7 +8828,8 @@ class CreateFailureController extends GetxController
       trainDelayMinController.text = _occStr(d['trainDelayInMin']);
       trainWithdrawalNosController.text = _occStr(d['noOfTranWithdrawal']);
       selectedOccTrainOperator.value =
-          _occLabelFor(occTrainOperatorList, d['occTrainOpeartorId']);
+          _occLabelFor(occTrainOperatorList, d['occTrainOpeartorId']) ??
+              pendingName('pendingTrainOperator');
 
       occTrainReplaced.value = d['isTrainReplace'] == true;
       trainReplaceNosController.text = _occStr(d['trainReplace']);
@@ -8703,6 +8922,33 @@ class CreateFailureController extends GetxController
           _occValues(output['getNotificationActionUserHistory'])
               .map(NotificationActionHistory.fromJson)
               .toList());
+
+      // A failure created offline: what was picked must show even when the
+      // saved list does not hold that entry (it is added with its saved id).
+      if (d.containsKey('pendingLine')) {
+        void ensure(RxList<LabelValue> list, RxnString sel, dynamic id) {
+          final name = sel.value;
+          if (name == null || name.isEmpty) return;
+          if (list.any((e) => e.label == name)) return;
+          final v = _occStr(id);
+          list.add(LabelValue(label: name, value: v.isEmpty ? '0' : v));
+        }
+
+        ensure(occReportedToList, selectedOccReportedTo, d['roleId']);
+        ensure(occLineList, selectedOccLine, d['lineId']);
+        ensure(occTrainSetList, selectedOccTrainSet, d['trainSetId']);
+        ensure(occTrainOperatorList, selectedOccTrainOperator,
+            d['occTrainOpeartorId']);
+        ensure(occFailureCategoryList, selectedFailureCategoryType,
+            d['failureCategoryTypeId']);
+        ensure(occReportedByList, selectedFailureReportedBy,
+            d['failureReportedbyId']);
+        failureLog('OCC pending reopen: line=${selectedOccLine.value} '
+            'trainSet=${selectedOccTrainSet.value} '
+            'operator=${selectedOccTrainOperator.value} '
+            'tripAffected=${isServiceAffected.value} '
+            'upline=${tripDelayUplineController.text}');
+      }
 
       occUpdateLoaded.value = true;
     } catch (e) {

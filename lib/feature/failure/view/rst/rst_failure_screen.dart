@@ -27,6 +27,8 @@ import '../../controller/rst_failure_controller.dart';
 import 'sic_checklist_screen.dart';
 import 'package:om_mobile/utils/widgets/sync_icon_button.dart';
 import '../../service/rst_offline_service.dart';
+import '../shared/failure_confirm.dart';
+import '../shared/failure_image_viewer.dart';
 import '../../../../service/master_data_sync_service.dart';
 
 class RstFailureScreen extends StatefulWidget {
@@ -34,7 +36,11 @@ class RstFailureScreen extends StatefulWidget {
 
   /// The PPIO creates a new failure (Part A only).
   final bool createMode;
-  const RstFailureScreen({super.key, this.notificationId, this.createMode = false});
+
+  /// Opened from the SIC Inbox: only Part F (SIC check sheet) is active.
+  final bool sicMode;
+  const RstFailureScreen(
+      {super.key, this.notificationId, this.createMode = false, this.sicMode = false});
 
   @override
   State<RstFailureScreen> createState() => _RstFailureScreenState();
@@ -46,9 +52,9 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
   final _partCFormKey = GlobalKey<FormState>();
   final _partDFormKey = GlobalKey<FormState>();
   // Each "Add" block validates only its own fields.
-  final _faultFormKey = GlobalKey<FormState>();
-  final _materialFormKey = GlobalKey<FormState>();
-  final _dismantleFormKey = GlobalKey<FormState>();
+  GlobalKey<FormState> _faultFormKey = GlobalKey<FormState>();
+  GlobalKey<FormState> _materialFormKey = GlobalKey<FormState>();
+  GlobalKey<FormState> _dismantleFormKey = GlobalKey<FormState>();
   final _partEFormKey = GlobalKey<FormState>();
 
   @override
@@ -62,6 +68,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
       Get.delete<RstFailureController>();
     }
     controller = Get.put(RstFailureController());
+    if (widget.sicMode) controller.enterSicMode();
     failureLog("_RstFailureScreenState.initState: Controller created");
 
     if (widget.createMode) {
@@ -291,9 +298,19 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
     final String url = file['url'] ?? '';
     final bool isNetwork = file['isNetwork'] == true;
     final String name = file['name'] ?? 'File Preview';
-    final bool isImage = name.toLowerCase().endsWith('.jpg') ||
-        name.toLowerCase().endsWith('.jpeg') ||
-        name.toLowerCase().endsWith('.png');
+    final lowerName = '$name $path $url'.toLowerCase();
+    final bool isImage = RegExp(r'\.(jpe?g|png|gif|bmp|webp|heic|heif)(\s|\?|$)')
+        .hasMatch(lowerName);
+
+    // Pictures open in the shared full-screen viewer (zoom, local file or
+    // server picture, kept copy when offline, no crash on a broken file).
+    if (isImage) {
+      final source = isNetwork ? url : path;
+      if (source.trim().isNotEmpty) {
+        FailureImageViewer.show(source);
+        return;
+      }
+    }
 
     Get.dialog(
       Dialog(
@@ -353,18 +370,28 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
       ),
     );
   }
+  /// After a successful Add the fields are emptied; reset the form so they do
+  /// not show "required" errors for being empty.
+  void _clearFormErrors(GlobalKey<FormState> key, bool Function() wasAdded) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !wasAdded()) return;
+      // A brand-new Form (new key) starts with no errors and empty fields.
+      setState(() {
+        final fresh = GlobalKey<FormState>();
+        if (identical(key, _faultFormKey)) {
+          _faultFormKey = fresh;
+        } else if (identical(key, _materialFormKey)) {
+          _materialFormKey = fresh;
+        } else if (identical(key, _dismantleFormKey)) {
+          _dismantleFormKey = fresh;
+        }
+      });
+    });
+  }
+
   Future<void> _confirmDelete(String question, VoidCallback onYes) async {
-    final yes = await Get.defaultDialog<bool>(
-      title: 'Confirm',
-      middleText: question,
-      textConfirm: 'Yes',
-      textCancel: 'No',
-      confirmTextColor: Colors.white,
-      buttonColor: AppColors.orangeColor,
-      onConfirm: () => Get.back(result: true),
-      onCancel: () {},
-    );
-    if (yes == true) onYes();
+    final yes = await showFailureConfirm(question, title: 'Delete', destructive: true);
+    if (yes) onYes();
   }
 
   Widget _buildToggleSwitch(String title, bool value, ValueChanged<bool> onChanged, {bool? enabled}) {
@@ -387,6 +414,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
   Widget _buildPartA() {
     return Obx(() => CustSection(
       title: widget.createMode ? 'Failure Information' : 'Part A',
+      status: controller.partStatus('A'),
       isVisible: controller.isPartAExpanded.value,
       trailing: GestureDetector(
         onTap: () => controller.isPartAExpanded.toggle(),
@@ -439,44 +467,72 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
           const SizedBox(height: AppConstants.elementSpacing),
           // Existing failure: its earlier descriptions (read-only), then a box
           // for a new one while the failure can still be edited (web).
-          if (!widget.createMode && controller.descriptionHistory.isNotEmpty) ...[
-            CustText.detailLabel("Failure Description"),
-            const SizedBox(height: 6),
-            for (final d in controller.descriptionHistory)
+          // Same look as the other failure forms: label, a bordered box of the
+          // earlier descriptions (text, then author left / date right), and the
+          // box for a new one below it.
+          if (!widget.createMode) ...[
+            CustText.formLabel("Failure Description:"),
+            if (controller.descriptionHistory.isNotEmpty) ...[
+              const SizedBox(height: AppConstants.labelSpacing),
               Container(
                 width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF7F7F7),
+                  color: Colors.grey.shade50,
                   borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.grey.shade200),
                 ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    CustText(name: d['description'] ?? '', size: 14, color: Colors.black87),
-                    if ((d['createdBy'] ?? '').isNotEmpty || (d['createdOn'] ?? '').isNotEmpty)
+                    for (var i = 0; i < controller.descriptionHistory.length; i++) ...[
+                      if (i > 0) Divider(height: 1, color: Colors.grey.shade200),
                       Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: CustText(
-                          name: [d['createdBy'], d['createdOn']]
-                              .where((e) => (e ?? '').isNotEmpty)
-                              .join('  •  '),
-                          size: 12,
-                          color: Colors.black54,
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CustText(
+                              name: controller.descriptionHistory[i]['description'] ?? '',
+                              size: 13,
+                              color: AppColors.textDarkPrimary,
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: CustText(
+                                    name: (controller.descriptionHistory[i]['createdBy'] ?? '').isEmpty
+                                        ? 'Unknown User'
+                                        : controller.descriptionHistory[i]['createdBy']!,
+                                    size: 11,
+                                    color: AppColors.textDarkSecondary,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                CustText(
+                                  name: controller.descriptionHistory[i]['createdOn'] ?? '',
+                                  size: 11,
+                                  color: AppColors.textDarkSecondary,
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
-            const SizedBox(height: 4),
+            ],
+            const SizedBox(height: AppConstants.labelSpacing),
           ],
           if (widget.createMode || !controller.isViewOnly.value)
             CustomTextField(
-              label: widget.createMode ? "Failure Description" : "New Description",
+              label: widget.createMode ? "Failure Description" : null,
               hintText: "Enter description",
               controller: controller.failureDescriptionController,
-              maxLines: 3,
+              maxLines: 4,
               enabled: !controller.isViewOnly.value,
               readOnly: controller.isViewOnly.value,
             ),
@@ -572,11 +628,10 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
             onChanged: controller.onNatureOfWorkChanged,
             enabled: !controller.isViewOnly.value,
           ),
-          // const SizedBox(height: AppConstants.elementSpacing),
           // Actual failure occurrence for a DEQ failure (Nature of Work 27).
           Obx(() => controller.selectedNatureOfWorkId.value == '27'
               ? Padding(
-                  padding: const EdgeInsets.only(bottom: AppConstants.elementSpacing),
+                  padding: const EdgeInsets.only(top: AppConstants.elementSpacing),
                   child: CustDateTimePicker(
                     label: "Actual Failure Occurrence On",
                     hint: "DD/MM/YYYY hh:mm",
@@ -591,6 +646,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
           Obx(() => controller.selectedNatureOfWorkId.value == '10' ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const SizedBox(height: AppConstants.elementSpacing),
               CustomTextField(
                 label: "Location of Failure",
                 hintText: "Enter location",
@@ -632,9 +688,9 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
                 enabled: !controller.isViewOnly.value,
                 readOnly: controller.isViewOnly.value,
               ),
+              const SizedBox(height: AppConstants.elementSpacing),
             ],
           ) : const SizedBox.shrink()),
-          const SizedBox(height: AppConstants.elementSpacing),
           // Service Affected, Train Replace and Passenger Deboarding belong to
           // the Main Line Fault block on the web: only shown for that nature.
           if (controller.selectedNatureOfWorkId.value == '10') ...[
@@ -715,6 +771,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
           Obx(() => controller.isPassengerDeboarding.value ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const SizedBox(height: AppConstants.elementSpacing),
               CustomTextField(
                 label: "No of Train Deboarded",
                 hintText: "Enter number",
@@ -734,11 +791,11 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
             fontWeightName: FontWeight.w500,
             color: AppColors.textMutedLight,
           ),
-          const SizedBox(height: AppConstants.elementSpacing),
+          const SizedBox(height: AppConstants.labelSpacing),
           controller.isViewOnly.value
               ? _buildViewOnlyImageRow("Before", controller.beforeFiles)
               : _buildAttachmentRow("Before", controller.beforeFiles),
-          const SizedBox(height: AppConstants.elementSpacing),
+          const SizedBox(height: AppConstants.sectionSpacing),
           CustDropdown(
             label: "Do not Report",
             hint: "Select",
@@ -755,6 +812,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
   Widget _buildPartB() {
     return Obx(() => CustSection(
       title: 'Part B',
+      status: controller.partStatus('B'),
       isVisible: controller.isPartBExpanded.value,
       trailing: GestureDetector(
         onTap: () => controller.isPartBExpanded.toggle(),
@@ -763,7 +821,11 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
           color: Colors.grey,
         ),
       ),
-      child: Column(
+      child: AbsorbPointer(
+        absorbing: !controller.canEditPartB,
+        child: Opacity(
+          opacity: 1, // read-only parts look the same as Part A
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CustText.body("Failure Assignment By PPIO", color: AppColors.textMutedLight, fontWeightName: FontWeight.bold),
@@ -787,8 +849,14 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
           ),
           const SizedBox(height: AppConstants.elementSpacing),
           // Locked once a SIC row is added (web), so it cannot be set back to No.
-          _buildToggleSwitch("SIC Type", controller.isSicType.value, (val) => controller.isSicType.value = val,
-              enabled: controller.canEditPartB && controller.sicTypeList.isEmpty),
+          _buildToggleSwitch("SIC Type", controller.isSicType.value, (val) {
+                if (controller.sicTypeList.isNotEmpty && !val) {
+                  FailureToast.error('Delete the added SIC details before setting SIC Required to No.');
+                  return;
+                }
+                controller.isSicType.value = val;
+              },
+              enabled: controller.canEditPartB),
           if (controller.isSicType.value) ...[
             const SizedBox(height: AppConstants.elementSpacing),
             if (controller.canEditPartB) ...[
@@ -857,8 +925,14 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
                 : const SizedBox.shrink()),
           ],
           const SizedBox(height: AppConstants.elementSpacing),
-          _buildToggleSwitch("Joint Inspection Required", controller.isJointInspection.value, (val) => controller.isJointInspection.value = val,
-              enabled: controller.canEditPartB && controller.jointInspectionList.isEmpty),
+          _buildToggleSwitch("Joint Inspection Required", controller.isJointInspection.value, (val) {
+                if (controller.jointInspectionList.isNotEmpty && !val) {
+                  FailureToast.error('Delete the added joint inspections before setting Joint Inspection Required to No.');
+                  return;
+                }
+                controller.isJointInspection.value = val;
+              },
+              enabled: controller.canEditPartB),
           if (controller.isJointInspection.value) ...[
             const SizedBox(height: AppConstants.elementSpacing),
             if (controller.canEditPartB) ...[
@@ -942,19 +1016,23 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
           ],
         ],
       ),
+        ),
+      ),
     ));
   }
 
   /// Cancel / Submit for the parts the PPIO can fill in. Shown once: right
   /// after Part A when only A is open (create), or after Part B when B is open
   /// (A and B are then submitted together).
-  Widget _buildActionBar() {
+  Widget _buildActionBar({required bool forPartA}) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           AppConstants.screenPadding, 0, AppConstants.screenPadding, AppConstants.sectionSpacing),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          Expanded(
+          SizedBox(
+            width: 130,
             child: CustOutlineButton(
               name: "Cancel",
               size: double.infinity,
@@ -964,14 +1042,23 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
             ),
           ),
           const SizedBox(width: AppConstants.elementSpacing),
-          Expanded(
+          SizedBox(
+            width: 130,
             child: CustButton(
               // An existing failure is updated (web: "Update"); a new one is submitted.
               name: controller.createMode.value ? "Submit" : "Update",
               size: double.infinity,
               sHeight: AppConstants.buttonHeight,
               borderRadius: AppConstants.inputRadius,
-              onSelected: (_) => controller.submitPpioParts(),
+              onSelected: (_) {
+                if (controller.createMode.value) {
+                  controller.submitPpioParts();
+                } else if (forPartA) {
+                  controller.submitPartA();
+                } else {
+                  controller.submitPartB();
+                }
+              },
             ),
           ),
         ],
@@ -1029,6 +1116,8 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
   Widget _buildPartC() {
     return Obx(() => CustSection(
       title: 'Part C',
+      lockChild: !controller.canEditPartsCDE,
+      status: controller.partStatus('C'),
       isVisible: controller.isPartCExpanded.value,
       trailing: GestureDetector(
         onTap: () => controller.isPartCExpanded.toggle(),
@@ -1157,19 +1246,24 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
                   DataCardItem(label: 'Work Alloted', value: item['workAlloted'] ?? "", isFullWidth: true),
                 ],
                 onEdit: () => controller.startEditWorkAlloted(index),
-                onDelete: () => controller.removeWorkAlloted(index),
+                onDelete: () => _confirmDelete(
+                    'Do you want to delete this work allotment?',
+                    () => controller.removeWorkAlloted(index)),
               );
             }).toList(),
           )
               : const SizedBox.shrink()),
           const SizedBox(height: AppConstants.elementSpacing),
-          CustButton(
+          Align(
+            alignment: Alignment.centerRight,
+            child: CustButton(
             name: "Submit",
             size: 100,
             color1: AppColors.orangeColor,
             color2: AppColors.orangeColor,
             textDarkPrimary: Colors.white,
             onSelected: (_) => controller.submitPartC(),
+            ),
           ),
         ],
       ),
@@ -1181,7 +1275,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
     return Obx(() {
       final bool isExpanded = controller.isExpandedRca[index] ?? false;
       final rcaItem = controller.rcaDetailsList.firstWhereOrNull(
-            (r) => r['objectPart'] == item['objectPart'] && r['fault'] == item['fault'],
+            (r) => RstFailureController.sameFault(r, item),
       );
       final List<Map<String, dynamic>> rootCauses =
           (rcaItem?['rootCauses'] as List<Map<String, dynamic>>?) ?? [];
@@ -1224,7 +1318,9 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
                     children: [
                       IconButton(
                         icon: const Icon(TablerIcons.trash, color: Colors.grey, size: 24),
-                        onPressed: () => controller.removeFault(index),
+                        onPressed: () => _confirmDelete(
+                            'Do you want to delete this failure rectification detail?',
+                            () => controller.removeFault(index)),
                       ),
                       IconButton(
                         icon: Icon(
@@ -1291,9 +1387,6 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
                                         label: currentLabel,
                                         value: entry.value[isRootCauseTab ? 'rootCause' : 'actionTaken'] ?? '',
                                         text: entry.value[isRootCauseTab ? 'rootCauseText' : 'actionTakenText'] ?? '',
-                                        onDelete: () => isRootCauseTab
-                                            ? controller.removeRootCauseFromRca(index, entry.key)
-                                            : controller.removeActionTakenFromRca(index, entry.key),
                                       )).toList(),
                                     );
                                   },
@@ -1332,7 +1425,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
     required String label,
     required String value,
     required String text,
-    required VoidCallback onDelete,
+    VoidCallback? onDelete,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1361,11 +1454,13 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          GestureDetector(
-            onTap: onDelete,
-            child: const Icon(TablerIcons.trash, color: Colors.red, size: 20),
-          ),
+          if (onDelete != null) ...[
+            const SizedBox(width: 12),
+            GestureDetector(
+              onTap: onDelete,
+              child: const Icon(TablerIcons.trash, color: Colors.red, size: 20),
+            ),
+          ],
         ],
       ),
     );
@@ -1374,6 +1469,8 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
   Widget _buildPartD() {
     return Obx(() => CustSection(
       title: 'Part D',
+      lockChild: !controller.canEditPartsCDE,
+      status: controller.partStatus('D'),
       isVisible: controller.isPartDExpanded.value,
       trailing: GestureDetector(
         onTap: () => controller.isPartDExpanded.toggle(),
@@ -1502,6 +1599,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
               onSelected: (_) {
                 if (_faultFormKey.currentState?.validate() ?? false) {
                   controller.addFault();
+                  _clearFormErrors(_faultFormKey, () => controller.selectedObjectPart.value == null);
                 }
               },
             ),
@@ -1515,22 +1613,22 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
                     .map((entry) => _buildRcaDetailCard(entry.value, entry.key))
                     .toList(),
               ),
-            const SizedBox(height: AppConstants.elementSpacing),
-            CustomTextField(
-              label: "Details of activity Carried Out",
-              hintText: "Enter details",
-              controller: controller.activityCarriedOutController,
-              maxLines: 3,
-              enabled: true,
-              readOnly: false,
-              validator: (value) {
-                if (value == null || value.isEmpty) {
-                  return 'Please enter details of activity carried out';
-                }
-                return null;
-              },
-            ),
           ],
+          const SizedBox(height: AppConstants.elementSpacing),
+          CustomTextField(
+            label: "Details of activity Carried Out *",
+            hintText: "Enter details",
+            controller: controller.activityCarriedOutController,
+            maxLines: 3,
+            enabled: true,
+            readOnly: false,
+            validator: (value) {
+              if (value == null || value.isEmpty) {
+                return 'Please enter details of activity carried out';
+              }
+              return null;
+            },
+          ),
 
           const SizedBox(height: AppConstants.elementSpacing),
 
@@ -1687,6 +1785,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
               onSelected: (_) {
                 if (_materialFormKey.currentState?.validate() ?? false) {
                   controller.addMaterialRequired();
+                  _clearFormErrors(_materialFormKey, () => controller.selectedMaterialCode.value == null);
                 }
               },
             ),
@@ -1862,7 +1961,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-            Builder(builder: (context) {
+            Obx(() {
               final sparePartItems = controller.materialRequiredList
                   .map((e) => e['materialCode']?.toString() ?? '')
                   .where((e) => e.isNotEmpty)
@@ -1925,6 +2024,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
               onSelected: (_) {
                 if (_dismantleFormKey.currentState?.validate() ?? false) {
                   controller.addDismantleMaterial();
+                  _clearFormErrors(_dismantleFormKey, () => controller.selectedDismantleMaterialCode.value == null);
                 }
               },
             ),
@@ -2029,7 +2129,9 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
           ],
 
           const SizedBox(height: AppConstants.elementSpacing),
-          CustButton(
+          Align(
+            alignment: Alignment.centerRight,
+            child: CustButton(
             name: "Submit",
             size: 100,
             color1: AppColors.orangeColor,
@@ -2040,7 +2142,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
               // dropdown never shows a stale "please select" error on Submit.
               final problem = controller.partDValidationError();
               if (problem != null) {
-                FailureToast.show('Part D', problem);
+                FailureToast.error(problem);
                 return;
               }
               // Each material's Used Qty (live check + form validators).
@@ -2049,6 +2151,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
               if (!controller.validateMaterialRequiredUsedQty()) return;
               controller.submitPartD();
             },
+            ),
           ),
         ],
       ),
@@ -2059,6 +2162,8 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
   Widget _buildPartE() {
     return Obx(() => CustSection(
       title: 'Part E',
+      lockChild: !controller.canEditPartsCDE,
+      status: controller.partStatus('E'),
       isVisible: controller.isPartEExpanded.value,
       trailing: GestureDetector(
         onTap: () => controller.isPartEExpanded.toggle(),
@@ -2155,7 +2260,9 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
           const SizedBox(height: AppConstants.elementSpacing),
           _buildHandoverDetailsPaginated(),
           const SizedBox(height: AppConstants.elementSpacing),
-          CustButton(
+          Align(
+            alignment: Alignment.centerRight,
+            child: CustButton(
             name: "Submit",
             size: 100,
             color1: AppColors.orangeColor,
@@ -2163,13 +2270,14 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
             textDarkPrimary: Colors.white,
             onSelected: (_) {
               if (!controller.isPersonsWithdrawn.value) {
-                FailureToast.show("Error", "Please accept the declaration",backgroundColor: AppColors.red,colorText: AppColors.white1);
+                FailureToast.error("Please accept the declaration");
                 return;
               }
               // Part E's rules are checked in submitPartE (as on the web), so
               // no field shows a stale validation error.
               controller.submitPartE();
             },
+            ),
           ),
         ],
       ),
@@ -2246,6 +2354,8 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
   Widget _buildPartF() {
     return Obx(() => CustSection(
       title: 'Part F',
+      lockChild: !(controller.canEditPartsCDE || controller.sicMode),
+      status: controller.partStatus('F'),
       isVisible: controller.isPartFExpanded.value,
       trailing: GestureDetector(
         onTap: () => controller.isPartFExpanded.toggle(),
@@ -2308,7 +2418,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: CustButton(
-                      name: 'View Checksheet',
+                      name: controller.sicMode ? 'Checksheet' : 'View Checksheet',
                       size: 160,
                       color1: AppColors.orangeColor,
                       color2: AppColors.orangeColor,
@@ -2357,6 +2467,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
       final closed = (data?.statusId ?? 0) == 39;
       return CustSection(
         title: 'Part G',
+        status: controller.partStatus('G'),
         isVisible: controller.isPartGExpanded.value,
         trailing: GestureDetector(
           onTap: () => controller.isPartGExpanded.toggle(),
@@ -2424,16 +2535,6 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
 
 
   /// Read-only for roles that do not fill this part.
-  Widget _roleGate(Widget part) {
-    return Obx(() => AbsorbPointer(
-          absorbing: !controller.canEditPartsCDE,
-          child: Opacity(
-            opacity: controller.canEditPartsCDE ? 1 : 0.65,
-            child: part,
-          ),
-        ));
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -2514,27 +2615,22 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
                         );
                       }),
                     _buildPartA(),
-                    // Only Part A open (creating): Cancel / Submit right after it.
-                    Obx(() => controller.canEditPartA && !controller.canEditPartB
-                        ? _buildActionBar()
+                    // Part A open (creating, or editing before assignment):
+                    // Cancel / Submit (Update) right after it, as on the web.
+                    Obx(() => controller.canEditPartA
+                        ? _buildActionBar(forPartA: true)
                         : const SizedBox.shrink()),
                     // All parts are shown (as on the web); the ones this user
                     // cannot fill in are read-only.
-                    Obx(() => AbsorbPointer(
-                          absorbing: !controller.canEditPartB,
-                          child: Opacity(
-                            opacity: controller.canEditPartB ? 1 : 0.65,
-                            child: _buildPartB(),
-                          ),
-                        )),
+                    _buildPartB(),
                     // Part B open (alone, or together with A): Cancel / Submit after it.
                     Obx(() => controller.canEditPartB
-                        ? _buildActionBar()
+                        ? _buildActionBar(forPartA: false)
                         : const SizedBox.shrink()),
-                    _roleGate(_buildPartC()),
-                    _roleGate(_buildPartD()),
-                    _roleGate(_buildPartE()),
-                    _roleGate(_buildPartF()),
+                    _buildPartC(),
+                    _buildPartD(),
+                    _buildPartE(),
+                    _buildPartF(),
                     _buildPartG(),
                     const SizedBox(height: 24),
                   ],
@@ -2606,6 +2702,7 @@ class _RstFailureScreenState extends State<RstFailureScreen> {
   }
 
   void _showAddRcaPopup(int index) {
+    controller.loadPopupFromRca(index);
     Get.dialog(
       DefaultTabController(
         length: 2,

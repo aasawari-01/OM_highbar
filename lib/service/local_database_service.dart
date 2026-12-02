@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -338,6 +339,7 @@ class LocalDatabaseService {
 
   Future<Database> get materialMasterDatabase async {
     if (_materialMasterDatabase != null) return _materialMasterDatabase!;
+    await _recopyAssetOnce('materialMaster.db', 'material_master_base_uom_v1');
     _materialMasterDatabase = await _openAssetDatabase('materialMaster.db', _copyMaterialMasterDatabaseFromAssets);
     return _materialMasterDatabase!;
   }
@@ -429,9 +431,14 @@ class LocalDatabaseService {
 
   Future<Database> get rstStoreLocationDatabase async {
     if (_rstStoreLocationDatabase != null) return _rstStoreLocationDatabase!;
+    await _recopyAssetOnce('storelocation_data.db', 'store_location_plant_v1');
     _rstStoreLocationDatabase = await _openAssetDatabase('storelocation_data.db', _copyRstStoreLocationDatabaseFromAssets);
     return _rstStoreLocationDatabase!;
   }
+
+
+
+
 
   Future<Database> get reasonForDelayDatabase async {
     if (_reasonForDelayDatabase != null) return _reasonForDelayDatabase!;
@@ -463,6 +470,47 @@ class LocalDatabaseService {
       }
     });
     return _rstFailureTypeAssetDatabase!;
+  }
+
+
+  Database? _rstTrainStatusAssetDatabase;
+
+  /// assets/RstTrainStatus.db: the RST Part E Train Status list (PTNF, PFIT ...).
+  Future<Database> get rstTrainStatusAssetDatabase async {
+    if (_rstTrainStatusAssetDatabase != null) return _rstTrainStatusAssetDatabase!;
+    _rstTrainStatusAssetDatabase = await _openAssetDatabase(
+        'RstTrainStatus_data.db', (targetPath) async {
+      try {
+        final byteData = await rootBundle.load('assets/RstTrainStatus.db');
+        await File(targetPath).writeAsBytes(
+            byteData.buffer.asUint8List(byteData.offsetInBytes, byteData.lengthInBytes),
+            flush: true);
+      } catch (e) {
+        debugPrint('RstTrainStatus.db copy failed: $e');
+      }
+    });
+    return _rstTrainStatusAssetDatabase!;
+  }
+
+  /// Active RST train statuses: [{id, name}] in id order.
+  Future<List<Map<String, dynamic>>> getRstTrainStatusOptions() async {
+    try {
+      final db = await rstTrainStatusAssetDatabase;
+      final rows = await db.rawQuery(
+          'SELECT StatusId, StatusName, StatusDescr FROM "RstTrainStatus" '
+              'WHERE IFNULL(IsActive, 1) <> 0 ORDER BY StatusId');
+      return [
+        for (final r in rows)
+          if ('${r['StatusName'] ?? r['StatusDescr'] ?? ''}'.trim().isNotEmpty)
+            {
+              'id': r['StatusId'],
+              'name': '${r['StatusName'] ?? r['StatusDescr']}'.trim()
+            }
+      ];
+    } catch (e) {
+      debugPrint('getRstTrainStatusOptions error: $e');
+      return [];
+    }
   }
 
   Database? _partDFailureTypeAssetDatabase;
@@ -2531,12 +2579,23 @@ class LocalDatabaseService {
   }
 
   /// Causes of a failure category.
-  Future<List<Map<String, dynamic>>> getRcaCauseOptions(int failureCategoryId) async {
+  Future<List<Map<String, dynamic>>> getRcaCauseOptions(int failureCategoryId,
+      {String workCenter = '', int businessArea = 0}) async {
     try {
       if (failureCategoryId <= 0) return [];
+      final where = ['IsActive = 1', 'FailureCategoryId = ?'];
+      final args = <Object?>[failureCategoryId];
+      final wc = workCenter.trim().toLowerCase();
+      if (wc.isNotEmpty) {
+        where.add('lower(trim(WorkCenter)) = ?');
+        args.add(wc);
+      }
+      if (businessArea > 0) {
+        where.add('BusinessArea = ?');
+        args.add(businessArea);
+      }
       return await _rcaRows(await causeOfFailureDatabase, 'CauseOfFailureId',
-          'Cause', ['IFNULL(IsActive,1) = 1', 'FailureCategoryId = ?'],
-          [failureCategoryId]);
+          'Cause', where, args);
     } catch (e) {
       debugPrint('getRcaCauseOptions error: $e');
       return [];
@@ -2544,11 +2603,23 @@ class LocalDatabaseService {
   }
 
   /// Root causes of a cause.
-  Future<List<Map<String, dynamic>>> getRcaRootCauseOptions(int causeOfFailureId) async {
+  Future<List<Map<String, dynamic>>> getRcaRootCauseOptions(int causeOfFailureId,
+      {String workCenter = '', int businessArea = 0}) async {
     try {
       if (causeOfFailureId <= 0) return [];
+      final where = ['IsActive = 1', 'CauseOfFailureId = ?'];
+      final args = <Object?>[causeOfFailureId];
+      final wc = workCenter.trim().toLowerCase();
+      if (wc.isNotEmpty) {
+        where.add('lower(trim(WorkCenter)) = ?');
+        args.add(wc);
+      }
+      if (businessArea > 0) {
+        where.add('BusinessArea = ?');
+        args.add(businessArea);
+      }
       return await _rcaRows(await rootCauseDatabase, 'RootCauseId', 'RootCause',
-          ['IFNULL(IsActive,1) = 1', 'CauseOfFailureId = ?'], [causeOfFailureId]);
+          where, args);
     } catch (e) {
       debugPrint('getRcaRootCauseOptions error: $e');
       return [];
@@ -3745,6 +3816,9 @@ class LocalDatabaseService {
           'assginedUser': p['assignedUser'],
           'deptName': p['deptName'],
           'statusName': 'Pending Sync',
+          // When it was added on the device (the server's time replaces it on sync).
+          'assginedOn': DateFormat('dd/MM/yyyy hh:mm a').format(
+              DateTime.tryParse('${r['createdAt']}') ?? DateTime.now()),
           'type': body['Type'],
           'createdBy': body['CreatedBy'],
           'createdByName': body['CreatedByName'],
@@ -3843,6 +3917,9 @@ class LocalDatabaseService {
         .toList();
     return names.isEmpty ? null : names.first;
   }
+
+
+
 
   /// WHERE parts shared by the RST location filters (fun_loc.db columns
   /// BusinessArea, WorkCenter, PlanningPlant, Location, Room, SubSystem).
@@ -4401,9 +4478,9 @@ class LocalDatabaseService {
       final t = await _firstUserTable(db);
       if (t == null) return 'N/A';
       final rows = await db.rawQuery(
-          'SELECT UnitOfMeasurement FROM "$t" WHERE MaterialId = ? LIMIT 1',
+          'SELECT BaseUnitOfMeasure FROM "$t" WHERE MaterialId = ? LIMIT 1',
           [materialId]);
-      final unit = rows.isEmpty ? '' : '${rows.first['UnitOfMeasurement'] ?? ''}'.trim();
+      final unit = rows.isEmpty ? '' : '${rows.first['BaseUnitOfMeasure'] ?? ''}'.trim();
       return (unit.isEmpty || unit.toUpperCase() == 'NULL') ? 'N/A' : unit;
     } catch (e) {
       debugPrint('getMaterialUnit error: $e');
@@ -4514,6 +4591,36 @@ class LocalDatabaseService {
     } catch (e) {
       debugPrint('getRstOldRootCauses error: $e');
       return [];
+    }
+  }
+  Future<String?> getFunctionalLocationPlant(int funcLocId) async {
+    try {
+      final db = await funLocDatabase;
+      final t = await _funLocTable(db);
+      if (t == null) return null;
+      final rows = await db.rawQuery(
+          'SELECT PlanningPlant FROM "$t" WHERE FuncLocId = ? LIMIT 1', [funcLocId]);
+      final v = rows.isEmpty ? '' : '${rows.first['PlanningPlant'] ?? ''}'.trim();
+      return (v.isEmpty || v.toLowerCase() == 'null') ? null : v;
+    } catch (e) {
+      debugPrint('getFunctionalLocationPlant error: $e');
+      return null;
+    }
+  }
+  /// StoreId -> Plant of every store location (StoreLocation.db).
+  Future<Map<String, int>> getStorePlants() async {
+    try {
+      final db = await rstStoreLocationDatabase;
+      final t = await _firstUserTable(db);
+      if (t == null) return {};
+      final rows = await db.rawQuery('SELECT StoreId, Plant FROM "$t"');
+      return {
+        for (final r in rows)
+          '${r['StoreId']}': int.tryParse('${r['Plant'] ?? ''}') ?? 0
+      };
+    } catch (e) {
+      debugPrint('getStorePlants error: $e');
+      return {};
     }
   }
 
@@ -5045,7 +5152,8 @@ class LocalDatabaseService {
   ///   row's work center, so the user can pick them.
   /// Pairs are {system, subSystem}.
   Future<List<Map<String, dynamic>>> getFailureSystemPairsForFunctionalLocation(
-      int funcLocId, {required int businessArea}) async {
+      int funcLocId, {required int businessArea,
+      List<String>? departmentWorkCenters}) async {
     final row = await getFailureFunctionalLocationRow(funcLocId);
     if (row == null) return [];
     final system = _cleanMasterText(row['TechObjectType']);
@@ -5056,14 +5164,32 @@ class LocalDatabaseService {
       ];
     }
 
-    final wc = _cleanMasterText(row['WorkCenter']);
-    final cacheKey = '$businessArea|$wc';
-    var grouped = _systemPairsCache[cacheKey];
-    if (grouped == null) {
-      grouped = await getFailureSystemSubsystems(
-          businessArea: businessArea, workCenter: wc.isEmpty ? null : wc);
-      _systemPairsCache[cacheKey] = grouped;
+    // The selected department(s) decide the work centers when given, else the
+    // work center of the functional location row.
+    final rowWc = _cleanMasterText(row['WorkCenter']);
+    final wcs = (departmentWorkCenters ?? const <String>[])
+        .where((e) => e.trim().isNotEmpty)
+        .toList();
+    final codes = wcs.isNotEmpty ? wcs : <String>[rowWc];
+    final merged = <String, List<String>>{};
+    for (final wc in codes) {
+      final cacheKey = '$businessArea|$wc';
+      var part = _systemPairsCache[cacheKey];
+      if (part == null) {
+        part = await getFailureSystemSubsystems(
+            businessArea: businessArea, workCenter: wc.isEmpty ? null : wc);
+        _systemPairsCache[cacheKey] = part;
+      }
+      for (final g in part) {
+        final list = merged.putIfAbsent(g['system'].toString(), () => <String>[]);
+        for (final ss in (g['subSystem'] as List)) {
+          if (!list.contains(ss.toString())) list.add(ss.toString());
+        }
+      }
     }
+    final grouped = merged.entries
+        .map((e) => <String, dynamic>{'system': e.key, 'subSystem': e.value})
+        .toList();
 
     final pairs = <Map<String, dynamic>>[];
     for (final g in grouped) {

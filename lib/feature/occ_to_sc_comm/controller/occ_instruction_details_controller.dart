@@ -84,7 +84,7 @@
 //       debugPrint('fetchInstructionDetails error: $e');
 //       debugPrint(stackTrace.toString());
 //
-//       Get.snackbar(
+//       FailureToast.show(
 //         'Error',
 //         e is OccToScException
 //             ? e.message
@@ -100,7 +100,7 @@
 //
 //   Future<void> acknowledgeInstruction() async {
 //     if (remarkController.text.trim().isEmpty) {
-//       Get.snackbar(
+//       FailureToast.show(
 //         'Remark Required',
 //         'Please add a remark before acknowledging.',
 //         backgroundColor: Colors.red.withOpacity(0.9),
@@ -130,7 +130,7 @@
 //         );
 //       }
 //
-//       Get.snackbar(
+//       FailureToast.show(
 //         'Success',
 //         'Instruction acknowledged successfully.',
 //         backgroundColor: Colors.green.withOpacity(0.9),
@@ -146,7 +146,7 @@
 //       debugPrint('acknowledgeInstruction error: $e');
 //       debugPrint(stackTrace.toString());
 //
-//       Get.snackbar(
+//       FailureToast.show(
 //         'Error',
 //         e is OccToScException
 //             ? e.message
@@ -167,6 +167,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../service/auth_manager.dart';
 import '../../../utils/widgets/cust_popup.dart';
+import '../../failure/view/shared/failure_toast.dart';
 import '../model/occ_instruction_detail_model.dart';
 import '../service/occ_to_sc_service.dart';
 import 'occ_sc_inbox_controller.dart';
@@ -264,7 +265,7 @@ class InstructionDetailsController extends GetxController {
       debugPrint('fetchInstructionDetails error: $e');
       debugPrint(stackTrace.toString());
 
-      Get.snackbar(
+      FailureToast.show(
         'Error',
         e is OccToScException ? e.message : 'Unable to load instruction details.',
         backgroundColor: Colors.red.withOpacity(0.9),
@@ -278,7 +279,7 @@ class InstructionDetailsController extends GetxController {
 
   Future<void> acknowledgeInstruction() async {
     if (remarkController.text.trim().isEmpty) {
-      Get.snackbar(
+      FailureToast.show(
         'Remark Required',
         'Please add a remark before acknowledging.',
         backgroundColor: Colors.red.withOpacity(0.9),
@@ -337,7 +338,7 @@ class InstructionDetailsController extends GetxController {
       debugPrint('acknowledgeInstruction error: $e');
       debugPrint(stackTrace.toString());
 
-      Get.snackbar(
+      FailureToast.show(
         'Error',
         e is OccToScException ? e.message : 'Unable to submit acknowledgement.',
         backgroundColor: Colors.red.withOpacity(0.9),

@@ -30,6 +30,13 @@ import '../view/failure_list_screen.dart';
 
 mixin FailureSubmitLogic
 on GetxController, FailureFormState, FailureMaterialLogic, FailureRcaLogic {
+  /// The Number Of Passenger Affected box is bound to either controller
+  /// depending on the screen; read whichever one holds the value.
+  String get _passengerAffectedText {
+    final a = numberOfPassengerAffectedController.text.trim();
+    return a.isNotEmpty ? a : passengersAffectedCountController.text.trim();
+  }
+
   FailureService get _failureService => FailureService();
   void refreshFailureListAfterSubmission(bool isStation, {String? expectNo});
   String lookupValue(dynamic list, String? label, {String fallback = "0"});
@@ -638,7 +645,7 @@ on GetxController, FailureFormState, FailureMaterialLogic, FailureRcaLogic {
 
     // Passenger Affected validation
     if (isPassengerAffected.value) {
-      if (numberOfPassengerAffectedController.text.trim().isEmpty)
+      if (_passengerAffectedText.isEmpty)
         errors.add("Number Of Passenger Affected is required.");
       if (trappedDurationController.text.trim().isEmpty)
         errors.add("Trapped Duration is required.");
@@ -760,7 +767,7 @@ on GetxController, FailureFormState, FailureMaterialLogic, FailureRcaLogic {
         'remarkJE': remarkJE.value ?? 0,
         'isPassengerAffected': isPassengerAffected.value,
         'noOfPassengerAffected': isPassengerAffected.value
-            ? int.tryParse(numberOfPassengerAffectedController.text.trim())
+            ? int.tryParse(_passengerAffectedText)
             : null,
         'trappedDuration': isPassengerAffected.value
             ? trappedDurationController.text.trim()
@@ -952,7 +959,7 @@ on GetxController, FailureFormState, FailureMaterialLogic, FailureRcaLogic {
       errors.add("Train Deboarded (NOS) is required.");
     }
     if (checkService && isPassengerAffected.value) {
-      if (numberOfPassengerAffectedController.text.trim().isEmpty) errors.add("Number Of Passenger Affected is required.");
+      if (_passengerAffectedText.isEmpty) errors.add("Number Of Passenger Affected is required.");
       if (trappedDurationController.text.trim().isEmpty) errors.add("Trapped Duration is required.");
       if (rescuedDurationController.text.trim().isEmpty) errors.add("Rescued Duration is required.");
     }
@@ -1064,7 +1071,7 @@ on GetxController, FailureFormState, FailureMaterialLogic, FailureRcaLogic {
         'Remark_JE': remarkJE.value ?? '',
         'CreatedBy': createdBy,
         'IsPassengerAffected': isPassengerAffected.value,
-        'NoOfPassengerAffected': isPassengerAffected.value ? int.tryParse(numberOfPassengerAffectedController.text.trim()) : null,
+        'NoOfPassengerAffected': isPassengerAffected.value ? int.tryParse(_passengerAffectedText) : null,
         'TrappedDuration': isPassengerAffected.value ? trappedDurationController.text.trim() : null,
         'RescuedDuration': isPassengerAffected.value ? rescuedDurationController.text.trim() : null,
         'LocationTypeId':  maintenanceLocationTypeId.value,

@@ -11,6 +11,7 @@ import '../../../../utils/widgets/cust_text.dart';
 import '../../../../utils/widgets/cust_textfield.dart';
 import '../../service/failure_service.dart';
 import '../shared/failure_toast.dart';
+import '../shared/failure_confirm.dart';
 
 /// "IBL process request" popup of the RST list (web: RSTCorrectiveJEInbox).
 /// Purpose of work, IBL line, train set, from / to date time. Needs internet to
@@ -85,17 +86,8 @@ class _IblRequestSheetState extends State<_IblRequestSheet> {
       FailureToast.show(AppStrings.error, 'To date time cannot be before from date time.');
       return;
     }
-    final yes = await Get.defaultDialog<bool>(
-      title: 'Confirm',
-      middleText: 'Do you want to create IBL Request?',
-      textConfirm: 'Yes',
-      textCancel: 'No',
-      confirmTextColor: Colors.white,
-      buttonColor: AppColors.orangeColor,
-      onConfirm: () => Get.back(result: true),
-      onCancel: () {},
-    );
-    if (yes != true) return;
+    final yes = await showFailureConfirm('Do you want to create IBL Request?');
+    if (!yes) return;
 
     setState(() => _saving = true);
     try {
@@ -128,9 +120,9 @@ class _IblRequestSheetState extends State<_IblRequestSheet> {
   }
 
   Widget _error(String text) => Padding(
-        padding: const EdgeInsets.only(top: 4, left: 4),
-        child: Text(text, style: const TextStyle(color: AppColors.red, fontSize: 12)),
-      );
+    padding: const EdgeInsets.only(top: 4, left: 4),
+    child: Text(text, style: const TextStyle(color: AppColors.red, fontSize: 12)),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -141,92 +133,92 @@ class _IblRequestSheetState extends State<_IblRequestSheet> {
         padding: const EdgeInsets.all(AppConstants.screenPadding),
         child: _loading
             ? const Padding(
-                padding: EdgeInsets.symmetric(vertical: 48),
-                child: Center(child: CircularProgressIndicator()),
-              )
+          padding: EdgeInsets.symmetric(vertical: 48),
+          child: Center(child: CircularProgressIndicator()),
+        )
             : Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CustText.sectionHeader('IBL process request'),
-                    gap,
-                    CustomTextField(
-                      label: 'Purpose of Work *',
-                      controller: _purpose,
-                      hintText: 'Purpose of Work',
-                      maxLines: 3,
-                      maxLength: 500,
-                      validator: (v) =>
-                          (v ?? '').trim().isEmpty ? 'Please enter purpose of work' : null,
-                    ),
-                    gap,
-                    CustDropdown(
-                      label: 'IBL Line No *',
-                      hint: 'Select',
-                      items: [for (final e in _lines) e.label ?? ''],
-                      selectedValue: _line,
-                      onChanged: (v) => setState(() => _line = v),
-                      validator: (v) => (v ?? '').isEmpty ? 'Please select IBL Line No' : null,
-                    ),
-                    gap,
-                    CustDropdown(
-                      label: 'Trainset *',
-                      hint: 'Select',
-                      items: [for (final e in _trainSets) e.label ?? ''],
-                      selectedValue: _trainSet,
-                      onChanged: (v) => setState(() => _trainSet = v),
-                      validator: (v) => (v ?? '').isEmpty ? 'Please select Train set' : null,
-                    ),
-                    gap,
-                    CustDateTimePicker(
-                      label: 'From Date Time *',
-                      hint: 'DD/MM/YYYY hh:mm',
-                      selectedDateTime: _from,
-                      use24Hour: true,
-                      firstDate: DateTime.now(),
-                      onDateTimeSelected: (d) => setState(() {
-                        _from = d;
-                        // The web clears the to date when from changes.
-                        _to = null;
-                      }),
-                    ),
-                    if (_submitted && _from == null) _error('Please select from date and time'),
-                    gap,
-                    CustDateTimePicker(
-                      label: 'To Date Time *',
-                      hint: 'DD/MM/YYYY hh:mm',
-                      selectedDateTime: _to,
-                      use24Hour: true,
-                      firstDate: _from ?? DateTime.now(),
-                      onDateTimeSelected: (d) => setState(() => _to = d),
-                    ),
-                    if (_submitted && _to == null) _error('Please select to date and time'),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: _saving ? null : _submit,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.orangeColor,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                        child: _saving
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Text('Request',
-                                style: TextStyle(
-                                    color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CustText.sectionHeader('IBL process request'),
+              gap,
+              CustomTextField(
+                label: 'Purpose of Work *',
+                controller: _purpose,
+                hintText: 'Purpose of Work',
+                maxLines: 3,
+                maxLength: 500,
+                validator: (v) =>
+                (v ?? '').trim().isEmpty ? 'Please enter purpose of work' : null,
+              ),
+              gap,
+              CustDropdown(
+                label: 'IBL Line No *',
+                hint: 'Select',
+                items: [for (final e in _lines) e.label ?? ''],
+                selectedValue: _line,
+                onChanged: (v) => setState(() => _line = v),
+                validator: (v) => (v ?? '').isEmpty ? 'Please select IBL Line No' : null,
+              ),
+              gap,
+              CustDropdown(
+                label: 'Trainset *',
+                hint: 'Select',
+                items: [for (final e in _trainSets) e.label ?? ''],
+                selectedValue: _trainSet,
+                onChanged: (v) => setState(() => _trainSet = v),
+                validator: (v) => (v ?? '').isEmpty ? 'Please select Train set' : null,
+              ),
+              gap,
+              CustDateTimePicker(
+                label: 'From Date Time *',
+                hint: 'DD/MM/YYYY hh:mm',
+                selectedDateTime: _from,
+                use24Hour: true,
+                firstDate: DateTime.now(),
+                onDateTimeSelected: (d) => setState(() {
+                  _from = d;
+                  // The web clears the to date when from changes.
+                  _to = null;
+                }),
+              ),
+              if (_submitted && _from == null) _error('Please select from date and time'),
+              gap,
+              CustDateTimePicker(
+                label: 'To Date Time *',
+                hint: 'DD/MM/YYYY hh:mm',
+                selectedDateTime: _to,
+                use24Hour: true,
+                firstDate: _from ?? DateTime.now(),
+                onDateTimeSelected: (d) => setState(() => _to = d),
+              ),
+              if (_submitted && _to == null) _error('Please select to date and time'),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _saving ? null : _submit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.orangeColor,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: _saving
+                      ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('Request',
+                      style: TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
                 ),
               ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
       ),
     );
   }

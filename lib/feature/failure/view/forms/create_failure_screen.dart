@@ -3761,6 +3761,7 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                       : controller.materialTypeList,
                   selectedValue: controller.selectedMaterialType.value,
                   enabled: !controller.isFormDisabled &&
+                      !_isJointInspectionFlow &&
                       (controller.isJE || controller.isTechnician),
                   validator: (value) {
                     if (value == null ||
@@ -3811,18 +3812,27 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                 },
                 enabled: !controller.isFormDisabled &&
                     controller.isJE &&
+                    !_isJointInspectionFlow &&
                     controller.replacedMaterialsList.isEmpty,
               ),
               isVisible: controller.isSparePartReplaced.value,
               child: controller.isSparePartReplaced.value
-                  ? _buildSparePartReplaceSection(
+                  ? (_isJointInspectionFlow
+                      // Joint inspection: the saved spare parts, read-only.
+                      ? _buildReplacedMaterialTable(enabled: false)
+                      : _buildSparePartReplaceSection(
                 enabled: !controller.isFormDisabled &&
                     (controller.isJE || controller.isTechnician),
-              )
+              ))
                   : const SizedBox.shrink(),
             );
           }),
           Obx(() {
+            // Not on the joint inspection screen. (An observable is read
+            // first: an Obx that reads none throws.)
+            if (controller.isFromJointInspection.value || _isJointInspectionFlow) {
+              return const SizedBox.shrink();
+            }
             // A Junior Engineer sees Material Dismantle only for Hardware.
             if (controller.selectedMaterialType.value != "Hardware" &&
                 (controller.isJE || controller.replacedMaterialsList.isEmpty)) {
@@ -4662,6 +4672,15 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                 _occReadOnlyField("Failure Category Type",
                         () => controller.selectedFailureCategoryType.value ?? ''),
                 gap,
+                if (controller.isOccRoleUser)
+                  Obx(() => controller.occIsCategoryOther
+                      ? Padding(
+                    padding: const EdgeInsets.only(
+                        bottom: AppConstants.elementSpacing),
+                    child: _occReadOnlyController(
+                        "Other", controller.occCategoryOtherController),
+                  )
+                      : const SizedBox.shrink()),
               ],
             ),
           ),
@@ -4697,6 +4716,28 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                   _occReadOnlyController("Train Replace (NOS)",
                       controller.trainReplaceNosController),
                 ),
+                // Chief Controller: the rest of what was entered on the form.
+                if (controller.isOccRoleUser) ...[
+                  gap,
+                  _occReadOnlyField("Train Operators Name",
+                      () => controller.selectedOccTrainOperator.value ?? ''),
+                  Obx(() => controller.occTrainReplaced.value
+                      ? Padding(
+                    padding: const EdgeInsets.only(
+                        top: AppConstants.elementSpacing),
+                    child: row(
+                      _occReadOnlyController("Replaced with",
+                          controller.occReplacedWithController),
+                      _occReadOnlyField(
+                          "Replaced Time",
+                              () => controller.occReplacedTime.value == null
+                              ? ''
+                              : DateFormat('HH:mm')
+                              .format(controller.occReplacedTime.value!)),
+                    ),
+                  )
+                      : const SizedBox.shrink()),
+                ],
                 Obx(() => controller.isPassengerDeboarding.value
                     ? Padding(
                   padding: const EdgeInsets.only(
@@ -4727,6 +4768,11 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                   _occReadOnlyController("Rescued Duration",
                       controller.rescuedDurationController),
                 ),
+                if (controller.isOccRoleUser) ...[
+                  gap,
+                  _occReadOnlyController("Way Of Rescue",
+                      controller.occWayOfRescueController),
+                ],
               ],
             ),
           ),
@@ -7393,7 +7439,7 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                         index: index,
                         formKey: _rcaRootCausePopupFormKey,
                         onAddClick: () {
-                          controller.addToTempRootCauses();
+                          controller.addToTempRootCauses(rcaIndex: index);
                         },
                         onSave: () {
                           controller.savePopupDataToRca(index);
@@ -7404,7 +7450,7 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                         index: index,
                         formKey: _rcaActionPopupFormKey,
                         onAddClick: () {
-                          controller.addToTempActionTakens();
+                          controller.addToTempActionTakens(rcaIndex: index);
                         },
                         onSave: () {
                           controller.savePopupDataToRca(index);
@@ -7727,7 +7773,7 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                                       .toLowerCase() ==
                                   code);
                       if (dup) {
-                        Get.snackbar('Already added',
+                        FailureToast.show('Already added',
                             'This material is already added. Select a different material.',
                             snackPosition: SnackPosition.BOTTOM,
                             backgroundColor: Colors.red,
@@ -7758,7 +7804,7 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                 CustDropdown(
                   label: "Store Location *",
                   hint: "Select...",
-                  items: controller.storageLocationList
+                  items: controller.storeLocationOptions
                       .map((e) => e.label ?? '')
                       .toList(),
                   selectedValue: controller.selectedStoreLocation.value,
@@ -7914,6 +7960,16 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (_isJointInspectionFlow) ...[
+                        CustomTextField(
+                          key: ValueKey('req_qty_$index'),
+                          label: "Required Qty",
+                          controller: TextEditingController(
+                              text: item['requiredQty']?.toString() ?? ''),
+                          enabled: false,
+                        ),
+                        const SizedBox(height: AppConstants.elementSpacing),
+                      ],
                       Builder(
                         builder: (context) {
                           final ctrl = controller.usedQtyControllers

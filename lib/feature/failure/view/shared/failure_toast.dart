@@ -9,7 +9,7 @@ enum FailureToastType { success, error, warning, info }
 /// position, shape, icon and colours per kind. Only one is visible at a time
 /// and the same message is not stacked when it is raised twice in a row.
 ///
-/// [show] takes the same first two arguments as `Get.snackbar`, so the kind is
+/// [show] takes the same first two arguments as Get.snackbar, so the kind is
 /// picked from the colour/title the caller already passes.
 class FailureToast {
   FailureToast._();
@@ -22,7 +22,7 @@ class FailureToast {
       _display(FailureToastType.success, title, message);
 
   static void error(Object message,
-          {String title = 'Error', IconData? icon}) =>
+      {String title = 'Error', IconData? icon}) =>
       _display(FailureToastType.error, title, message, icon: icon);
 
   static void warning(String message, {String title = 'Warning'}) =>
@@ -31,15 +31,15 @@ class FailureToast {
   static void info(String message, {String title = 'Info'}) =>
       _display(FailureToastType.info, title, message);
 
-  /// Drop-in for `Get.snackbar(title, message, backgroundColor: ...)`.
+  /// Drop-in for Get.snackbar(title, message, backgroundColor: ...).
   static void show(
-    String title,
-    String message, {
-    Color? backgroundColor,
-    Color? colorText,
-    SnackPosition? snackPosition,
-    Duration? duration,
-  }) {
+      String title,
+      String message, {
+        Color? backgroundColor,
+        Color? colorText,
+        SnackPosition? snackPosition,
+        Duration? duration,
+      }) {
     _display(_kindOf(title, backgroundColor), title, message,
         duration: duration);
   }
@@ -65,7 +65,12 @@ class FailureToast {
         t.contains('fail') ||
         t.contains('invalid') ||
         t.contains('validation') ||
-        t.contains('required')) {
+        t.contains('required') ||
+        t.contains('duplicate') ||
+        t.contains('already') ||
+        t.contains('not allowed') ||
+        t.contains('not found') ||
+        t.contains('part ')) {
       return FailureToastType.error;
     }
     if (t.contains('offline') || t.contains('warning') || t.contains('wait')) {
@@ -103,17 +108,17 @@ class FailureToast {
   }
 
   static void _display(
-    FailureToastType type,
-    String title,
-    Object message, {
-    Duration? duration,
-    IconData? icon,
-  }) {
+      FailureToastType type,
+      String title,
+      Object message, {
+        Duration? duration,
+        IconData? icon,
+      }) {
     final text = type == FailureToastType.error
         ? clean(message)
         : '$message'.trim().isEmpty
-            ? ''
-            : '$message'.trim();
+        ? ''
+        : '$message'.trim();
     if (text.isEmpty) return;
 
     final key = '${type.name}|$text';
@@ -129,7 +134,7 @@ class FailureToast {
       FailureToastType.success => (AppColors.green, Icons.check_circle_outline),
       FailureToastType.error => (AppColors.red, Icons.error_outline),
       FailureToastType.warning =>
-        (AppColors.orangeColor, Icons.cloud_off_outlined),
+      (AppColors.orangeColor, Icons.cloud_off_outlined),
       FailureToastType.info => (const Color(0xFF3B82F6), Icons.info_outline),
     };
 
@@ -153,9 +158,9 @@ class FailureToast {
   }
 
   static String _defaultTitle(FailureToastType type) => switch (type) {
-        FailureToastType.success => 'Success',
-        FailureToastType.error => 'Error',
-        FailureToastType.warning => 'Warning',
-        FailureToastType.info => 'Info',
-      };
+    FailureToastType.success => 'Success',
+    FailureToastType.error => 'Error',
+    FailureToastType.warning => 'Warning',
+    FailureToastType.info => 'Info',
+  };
 }

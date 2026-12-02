@@ -1,5 +1,6 @@
 ﻿
 import 'package:om_mobile/feature/failure/view/shared/failure_toast.dart';
+import 'package:om_mobile/feature/failure/view/shared/failure_confirm.dart';
 import 'package:om_mobile/feature/failure/service/failure_log.dart';
 import 'package:flutter/material.dart' hide Action;
 import 'package:get/get.dart';
@@ -49,14 +50,62 @@ class RstFailureController extends GetxController {
   bool get isJe => SessionController.isRstJeRole(_role);
 
   /// Part A: the PPIO, while creating or until the failure is assigned.
-  bool get canEditPartA => isPpio && (createMode.value || _statusId == 1);
+  /// Opened from the SIC Inbox: only Part F (the SIC check sheet) is active.
+  final _sicMode = false.obs;
+  bool get sicMode => _sicMode.value; // observable, so Obx always sees it
+
+  void enterSicMode() {
+    _sicMode.value = true;
+    isPartAExpanded.value = false;
+    isPartBExpanded.value = false;
+    isPartCExpanded.value = false;
+    isPartDExpanded.value = false;
+    isPartEExpanded.value = false;
+    isPartFExpanded.value = true;
+    isPartGExpanded.value = false;
+  }
+
+  bool get canEditPartA => !sicMode && isPpio && (createMode.value || _statusId == 1);
 
   /// Part B: the PPIO, once the failure exists, until the work is accepted.
   bool get canEditPartB =>
-      isPpio && !createMode.value && !isAcceptResponsibility.value;
+      !sicMode && isPpio && !createMode.value && !offlineOnly && !isAcceptResponsibility.value;
+
+  /// The failure was created without internet and is not sent yet: it can be
+  /// looked at (from what was saved) but not changed until it is synced.
+  bool offlineOnly = false;
 
   /// Parts C, D, E: the Junior Engineer.
-  bool get canEditPartsCDE => isJe && !createMode.value;
+  bool get canEditPartsCDE => !sicMode && isJe && !createMode.value && !offlineOnly;
+
+  /// Status chip of each Part as on the web: A Completed, B In Process, the
+  /// rest Pending until the failure reaches them.
+  String partStatus(String part) {
+    final d = rstFailureData.value;
+    if (createMode.value || d == null) {
+      return part == 'A' ? 'In Process' : 'Pending';
+    }
+    final accepted = d.isWorkAllotedAccept == true;
+    final worked = d.isWorkCompletion == true;
+    final sic = d.isSICWorkCompletion == true;
+    final closed = (d.statusId ?? 0) == 39;
+    const done = 'Completed', run = 'In Process', wait = 'Pending';
+    switch (part) {
+      case 'A':
+        return done;
+      case 'B':
+        return accepted || worked || sic || closed ? done : run;
+      case 'C':
+        return accepted || worked || sic || closed ? done : wait;
+      case 'D':
+      case 'E':
+        return worked || sic || closed ? done : (accepted ? run : wait);
+      case 'F':
+        return sic || closed ? done : (worked ? run : wait);
+      default: // G
+        return closed ? done : (sic ? run : wait);
+    }
+  }
 
   int get _statusId => rstFailureData.value?.statusId ?? 0;
 // Attachments
@@ -356,9 +405,10 @@ class RstFailureController extends GetxController {
         'id': map['id']?.toString() ?? '0',
         'name': fileName.split('/').last,
         'size': map['fileSize']?.toString() ?? '',
-        'url': "${AppUrls.imageUrl}$fileName",
-        'path': '',
-        'isNetwork': true,
+        'url': (map['path'] ?? '').toString().isNotEmpty ? '' : "${AppUrls.imageUrl}$fileName",
+        'path': (map['path'] ?? '').toString(),
+        // A picture kept on this device (failure not sent yet).
+        'isNetwork': (map['path'] ?? '').toString().isEmpty,
       };
 
       if (docType == "BEFORE_NOT") {
@@ -433,6 +483,15 @@ class RstFailureController extends GetxController {
   /// objectPart.db rows by id (SystemGroup / ObjectCode used to find faults).
   final Map<String, Map<String, dynamic>> _objectPartMeta = {};
 
+  /// Same Object Part + Fault (+ their "Other" texts): the key of a fault's RCA.
+  static bool sameFault(Map a, Map b) {
+    String v(Map m, String k) => '${m[k] ?? ''}'.trim().toLowerCase();
+    return v(a, 'objectPart') == v(b, 'objectPart') &&
+        v(a, 'fault') == v(b, 'fault') &&
+        v(a, 'objectPartText') == v(b, 'objectPartText') &&
+        v(a, 'faultText') == v(b, 'faultText');
+  }
+
   void addFault() {
     if (selectedObjectPart.value != null && selectedFault.value != null) {
       final objectPartId = selectedObjectPart.value == "Other"
@@ -444,6 +503,17 @@ class RstFailureController extends GetxController {
 
       final objectPartText = selectedObjectPart.value == "Other" ? objectPartTextController.text : '';
       final faultText = selectedFault.value == "Other" ? faultTextController.text : '';
+
+      final candidate = {
+        "objectPart": selectedObjectPart.value!,
+        "objectPartText": objectPartText,
+        "fault": selectedFault.value!,
+        "faultText": faultText,
+      };
+      if (faultList.any((f) => sameFault(f, candidate))) {
+        FailureToast.show('Duplicate', 'Selected object part & fault already exists!');
+        return;
+      }
 
       faultList.add({
         "objectPart": selectedObjectPart.value!,
@@ -464,7 +534,24 @@ class RstFailureController extends GetxController {
   }
 
   void removeFault(int index) {
+    if (index < 0 || index >= faultList.length) return;
+    final f = faultList[index];
+    // Its root causes / action taken go with it, so adding the same fault
+    // again starts empty.
+    final rcaIdx = rcaDetailsList.indexWhere(
+        (r) => sameFault(r, f));
+    if (rcaIdx >= 0) rcaDetailsList.removeAt(rcaIdx);
     faultList.removeAt(index);
+    // Expansion flags follow the rows, which shifted up.
+    final old = Map<int, bool>.from(isExpandedRca);
+    isExpandedRca.clear();
+    old.forEach((k, v) {
+      if (k < index) {
+        isExpandedRca[k] = v;
+      } else if (k > index) {
+        isExpandedRca[k - 1] = v;
+      }
+    });
   }
 
   /// Fetch faults when Object Part is changed
@@ -593,25 +680,46 @@ class RstFailureController extends GetxController {
     tempPopupActionTakens.clear();
   }
 
+  /// Opens the Add RCA popup with what is already saved for the fault, so
+  /// items can be removed (or added to) there.
+  void loadPopupFromRca(int faultIndex) {
+    clearPopupState();
+    if (faultIndex < 0 || faultIndex >= faultList.length) return;
+    final fault = faultList[faultIndex];
+    final existing = rcaDetailsList.firstWhereOrNull(
+        (r) => sameFault(r, fault));
+    if (existing == null) return;
+    tempPopupRootCauses.assignAll([
+      for (final e in (existing['rootCauses'] as List? ?? const []))
+        Map<String, dynamic>.from(e as Map)
+    ]);
+    tempPopupActionTakens.assignAll([
+      for (final e in (existing['actionTakens'] as List? ?? const []))
+        Map<String, dynamic>.from(e as Map)
+    ]);
+  }
+
   void savePopupDataToRca(int faultIndex) {
     if (faultIndex < faultList.length) {
       final fault = faultList[faultIndex];
       final existingIndex = rcaDetailsList.indexWhere(
-            (r) => r['objectPart'] == fault['objectPart'] && r['fault'] == fault['fault'],
+            (r) => sameFault(r, fault),
       );
 
       if (existingIndex >= 0) {
         final existing = Map<String, dynamic>.from(rcaDetailsList[existingIndex]);
         final updatedRootCauses = List<Map<String, dynamic>>.from(existing['rootCauses'] ?? [])
+          ..clear()
           ..addAll(tempPopupRootCauses);
         final updatedActionTakens = List<Map<String, dynamic>>.from(existing['actionTakens'] ?? [])
+          ..clear()
           ..addAll(tempPopupActionTakens);
 
         existing['rootCauses'] = updatedRootCauses;
         existing['actionTakens'] = updatedActionTakens;
 
         rcaDetailsList[existingIndex] = existing; // ✅ triggers RxList notify
-        isExpandedRca[existingIndex] = true;
+        isExpandedRca[faultIndex] = true;
       } else {
         rcaDetailsList.add({
           'objectPart': fault['objectPart'],
@@ -621,7 +729,7 @@ class RstFailureController extends GetxController {
           'rootCauses': List<Map<String, dynamic>>.from(tempPopupRootCauses),
           'actionTakens': List<Map<String, dynamic>>.from(tempPopupActionTakens),
         });
-        isExpandedRca[rcaDetailsList.length - 1] = true;
+        isExpandedRca[faultIndex] = true;
       }
 
       tempPopupRootCauses.clear();
@@ -791,6 +899,7 @@ class RstFailureController extends GetxController {
             'id': s(e['id']),
             'sicType': s(e['sicType']),
             'sicTypeId': s(e['sicTypeId']),
+            'responsiblePersonId': s(e['responsiblePersonId']),
             'responsiblePerson': s(e['responsiblePerson']),
             'status': s(e['status']),
             'remark': s(e['remark']),
@@ -802,8 +911,100 @@ class RstFailureController extends GetxController {
 
   /// Opens one SIC row's checksheet (read-only, as on the web), built offline
   /// from the SIC header and item masters.
+  // Editable check sheet (SIC Inbox): ticks '<lineId>|DMR|TC|DMB', remarks.
+  final sheetTicks = <String, bool>{}.obs;
+  final sheetRemarks = <String, String>{};
+  final sheetDecl1 = false.obs;
+  final sheetDecl2 = false.obs;
+  final sheetRemarkController = TextEditingController();
+  final sheetSaving = false.obs;
+
+  /// The SIC person (of the row) may fill the sheet while it is not done.
+  Future<bool> sicSheetEditable(Map<String, String> row) async {
+    if (!sicMode || isSicWorkCompleted.value) return false;
+    if ((row['status'] ?? '').toLowerCase().contains('complete')) return false;
+    final me = await AuthManager().getUserId();
+    return (row['responsiblePersonId'] ?? '') == '$me';
+  }
+
+  final sheetEditable = false.obs;
+
+  bool _applies(Map<String, dynamic> l, String key) {
+    final none = l['hasDMR'] != true && l['hasTC'] != true && l['hasDMB'] != true;
+    return none || l[key] == true;
+  }
+
+  Future<void> submitSicChecksheet() async {
+    final row = openSicCheck.value;
+    final data = rstFailureData.value;
+    if (row == null || data == null) return;
+    bool tick(Object id, String k) => sheetTicks['$id|$k'] == true;
+    for (final l in sheetLines) {
+      final dmr = l['hasDMR'] == true, tc = l['hasTC'] == true, dmb = l['hasDMB'] == true;
+      final none = !dmr && !tc && !dmb;
+      if (((dmr || none) && !tick(l['lineItemId'], 'DMR')) ||
+          ((tc || none) && !tick(l['lineItemId'], 'TC')) ||
+          ((dmb || none) && !tick(l['lineItemId'], 'DMB'))) {
+        FailureToast.error('Kindly fill all checklist data DMR, TC, TMB');
+        return;
+      }
+    }
+    if (!sheetDecl1.value || !sheetDecl2.value) {
+      FailureToast.error('Please select declaration checkbox');
+      return;
+    }
+    if (!await showFailureConfirm('Do you want to submit..?')) return;
+    sheetSaving.value = true;
+    try {
+      final userId = await _failureService.getUserId();
+      final msg = await _failureService.saveSicCheckList({
+        'NotificationId': data.notificationId,
+        'SICTypeId': int.tryParse(row['sicTypeId'] ?? '') ?? 0,
+        'LineItems': [
+          for (final l in sheetLines)
+            {
+              'lineItemId': l['lineItemId'],
+              'headerId': l['headerId'],
+              'description': l['description'],
+              // isX = this check does not apply to the item (web: disabled box)
+              'isDMR': !_applies(l, 'hasDMR'),
+              'isTC': !_applies(l, 'hasTC'),
+              'isDMB': !_applies(l, 'hasDMB'),
+              'chk_IsDMR': tick(l['lineItemId'], 'DMR'),
+              'chk_IsTC': tick(l['lineItemId'], 'TC'),
+              'chk_IsDMB': tick(l['lineItemId'], 'DMB'),
+              'remark': sheetRemarks['${l['lineItemId']}'] ?? '',
+            }
+        ],
+        'SICChkListRemarks': sheetRemarkController.text.trim(),
+        'UserId': userId,
+        'SICUserDetailId': int.tryParse(row['id'] ?? '') ?? 0,
+      });
+      if (msg == 'Success') {
+        // Leave the screens first: Get.back() right after a toast tries to
+        // close the snackbar and throws. Navigator pops only the routes.
+        final nav = Get.key.currentState;
+        nav?.pop(); // check sheet
+        nav?.pop(); // failure -> SIC inbox
+        FailureToast.success('Failure No. ${data.notificationCode ?? ''} Update Succesfully.');
+      } else {
+        FailureToast.error('Error in update data');
+      }
+    } catch (e) {
+      FailureToast.error('Could not send the check sheet. Check the internet and try again.');
+    } finally {
+      sheetSaving.value = false;
+    }
+  }
+
   Future<void> openSicChecksheet(Map<String, String> row) async {
     openSicCheck.value = row;
+    sheetTicks.clear();
+    sheetRemarks.clear();
+    sheetDecl1.value = (row['checkSIC1'] ?? '').toLowerCase() == 'true';
+    sheetDecl2.value = (row['checkSIC2'] ?? '').toLowerCase() == 'true';
+    sheetRemarkController.text = row['remark'] ?? '';
+    sheetEditable.value = await sicSheetEditable(row);
     sheetHeaders.clear();
     sheetLines.clear();
     sheetUnavailable.value = false;
@@ -934,7 +1135,74 @@ class RstFailureController extends GetxController {
     }
   }
 
+  /// The record of a failure created offline, rebuilt from its saved request.
+  Future<Map<String, dynamic>?> _offlineRecord(int notificationId) async {
+    final sid = (-notificationId) ~/ 10;
+    final payload = await _dbService.getPendingSubmissionPayload(sid);
+    if (payload == null) return null;
+    final body = payload['body'] is Map
+        ? Map<String, dynamic>.from(payload['body'] as Map)
+        : <String, dynamic>{};
+    Map<String, dynamic> entry = const {};
+    for (final e in await _dbService.getRstOfflineEntries()) {
+      if (e['id'] == notificationId) entry = Map<String, dynamic>.from(e);
+    }
+    final me = await _failureService.getUserId();
+    final files = payload['files'] is List ? payload['files'] as List : const [];
+    return {
+      'failure': {
+        'notificationId': notificationId,
+        'notificationCode': entry['failureNo'],
+        'statusId': 0,
+        'statusName': 'Pending Sync',
+        'description': body['Description'],
+        'deptId': body['DeptId'],
+        'departmentName': entry['departmentName'],
+        'priorityId': body['PriorityId'],
+        'priorityType': entry['priority'],
+        'natureOfWorkId': body['NatureOfWorkId'],
+        'notificationTypeId': body['NotificationTypeId'],
+        'functionLocationId': body['FunctionLocationId'],
+        'functionLocationName': entry['functionalLocation'],
+        'equipmentId': body['EquipmentId'],
+        'actualFailureOccuranceOn': body['ActualFailureOccuranceOn'],
+        'isServiceAffected': body['IsServiceAffected'],
+        'trainDelayInMin': body['TrainDelayInMin'],
+        'trainDelayInNo': body['TrainDelayInNo'],
+        'noOfTranCancel': body['NoOfTranCancel'],
+        'noOfTranWithdrawal': body['NoOfTranWithdrawal'],
+        'isPassengerDeboarding': body['IsPassengerDeboarding'],
+        'noofTrainDeboarded': body['NoofTrainDeboarded'],
+        'locationFailure': body['LocationFailure'],
+        'mainLineActionTakenBy': body['MainLineActionTakenBy'],
+        'trainOperatorName': body['TrainOperatorName'],
+        'mainLineActionTaken': body['MainLineActionTaken'],
+        'doNotReport': body['DoNotReport'],
+        'isTrainReplace': body['IsTrainReplace'],
+        'createdBy': '$me',
+      },
+      'documents': [
+        for (final f in files)
+          if (f is Map)
+            {
+              'documentType': 'BEFORE_NOT',
+              'fileName': '${f['path']}'.replaceAll('\\', '/').split('/').last,
+              'path': '${f['path']}',
+            }
+      ],
+      'history': [
+        if ('${body['Description'] ?? ''}'.trim().isNotEmpty)
+          {'description': body['Description'], 'createdBy': '', 'createdOn': ''}
+      ],
+    };
+  }
+
   Future<RstFailureFullResponse> _loadFullData(int notificationId) async {
+    offlineOnly = notificationId < 0;
+    if (offlineOnly) {
+      final rec = await _offlineRecord(notificationId);
+      if (rec != null) return RstRecordMapper.toFullResponse(rec);
+    }
     final record = await _dbService.getRstFailureCacheRow(notificationId);
     pendingAction.value = await _dbService.getRstPendingAction(notificationId);
     if (record != null) return RstRecordMapper.toFullResponse(record);
@@ -1382,8 +1650,22 @@ class RstFailureController extends GetxController {
     if ((selectedPartDFailureType.value ?? '').isEmpty) {
       return 'Please select failure type';
     }
+    if (activityCarriedOutController.text.trim().isEmpty) {
+      return 'Please enter details of activity carried out';
+    }
     if (isFailureRectification.value && faultList.isEmpty) {
       return 'Please add failure rectification data (Object Part and Fault)';
+    }
+    if (isFailureRectification.value) {
+      for (final f in faultList) {
+        final rca = rcaDetailsList.firstWhereOrNull(
+            (r) => sameFault(r, f));
+        final hasRoot = ((rca?['rootCauses'] as List?) ?? const []).isNotEmpty;
+        final hasAction = ((rca?['actionTakens'] as List?) ?? const []).isNotEmpty;
+        if (!hasRoot || !hasAction) {
+          return 'Please add RCA (Root Cause and Action Taken) for ${f['objectPart']}';
+        }
+      }
     }
     if (isMaterialRequired.value && materialRequiredList.isEmpty) {
       return 'Please add material data';
@@ -1447,7 +1729,7 @@ class RstFailureController extends GetxController {
     final failureRectification = <Map<String, dynamic>>[];
     for (final fault in faultList) {
       final rca = rcaDetailsList.firstWhereOrNull(
-            (r) => r['objectPart'] == fault['objectPart'] && r['fault'] == fault['fault'],
+            (r) => sameFault(r, fault),
       );
 
       String rootCauseText = '';
@@ -1723,36 +2005,18 @@ class RstFailureController extends GetxController {
     } else {
       storageLocationList.assignAll(await _dbService.getRstStorageLocations());
     }
+    await refreshStoreOptions();
 
-    // Part E Train Status: userStatus.db (same label as the other failure forms),
-    // every status except "Closed". The old cached table is only a fallback.
-    final userStatuses = await _dbService.getUserStatuses();
-    if (userStatuses.isNotEmpty) {
-      final all = [
-        for (final e in userStatuses)
-          LabelValue(
-              label: (e.statusName ?? e.statusDescr ?? '').trim(),
-              value: e.statusId?.toString() ?? '')
-      ].where((e) => (e.label ?? '').isNotEmpty).toList();
-      _trainStatusAll
-        ..clear()
-        ..addAll(all);
-      rstTrainStatusList.assignAll(all.where((e) {
-        final l = (e.label ?? '').toLowerCase();
-        return !l.contains('closed') && !l.contains('escalat');
-      }));
-    } else {
-      final trainStatuses = await _dbService.getRstTrainStatuses();
-      rstTrainStatusList.assignAll(
-        trainStatuses.map((e) => LabelValue(
-              label: e.statusDescr ?? '',
-              value: e.statusId?.toString() ?? '',
-            )),
-      );
-      _trainStatusAll
-        ..clear()
-        ..addAll(rstTrainStatusList);
-    }
+    // Part E Train Status: RstTrainStatus.db (PTNF, PFIT ...).
+    final trainRows = await _dbService.getRstTrainStatusOptions();
+    final allStatuses = [
+      for (final t in trainRows)
+        LabelValue(label: '${t['name']}', value: '${t['id']}')
+    ];
+    _trainStatusAll
+      ..clear()
+      ..addAll(allStatuses);
+    rstTrainStatusList.assignAll(allStatuses);
 
     // Load general master data
     final priorities = await _dbService.getPriorities();
@@ -1894,6 +2158,8 @@ class RstFailureController extends GetxController {
 
   Future<void> onPlanningPlantChanged(String? value) async {
     selectedPlanningPlant.value = value;
+    selectedStoreLocation.value = null;
+    refreshStoreOptions();
     selectedTrainSetNoFilter.value = null;
     selectedRoomFilter.value = null;
     selectedSystemFilter.value = null;
@@ -1977,7 +2243,35 @@ class RstFailureController extends GetxController {
   List<String> get faultStrings => faultDropdownList.map((e) => e.label).where((e) => e != null).cast<String>().toList();
   List<String> get rootCauseStrings => rootCauseList.map((e) => e.label).where((e) => e != null).cast<String>().toList();
   List<String> get actionTakenStrings => actionTakenList.map((e) => e.label).where((e) => e != null).cast<String>().toList();
-  List<String> get storageLocationStrings => storageLocationList.map((e) => e.label).where((e) => e != null).cast<String>().toList();
+  /// Store Location choices: only the stores of the Line (plant) chosen in
+  /// Part A; all of them while no line is known.
+  final RxList<String> storeOptions = <String>[].obs;
+  Map<String, int> _storePlants = {};
+
+  Future<void> refreshStoreOptions() async {
+    if (_storePlants.isEmpty) _storePlants = await _dbService.getStorePlants();
+    String? plant = selectedPlanningPlant.value;
+    if (plant == null || plant.isEmpty) {
+      final id = int.tryParse(
+          functionalLocationList
+                  .firstWhereOrNull((e) => e.label == selectedFunctionalLocation.value)
+                  ?.value ??
+              _savedLocId ??
+              '');
+      if (id != null && id > 0) plant = await _dbService.getFunctionalLocationPlant(id);
+    }
+    final all = storageLocationList.where((e) => (e.label ?? '').isNotEmpty);
+    final out = <String>[
+      for (final e in all)
+        if (plant == null ||
+            _storePlants.isEmpty ||
+            '${_storePlants[e.value ?? '']}' == plant.trim())
+          e.label!
+    ];
+    storeOptions.assignAll(out);
+  }
+
+  List<String> get storageLocationStrings => storeOptions.toList();
 
   /// Returns the label string for the currently selected nature-of-work ID.
   /// Used by the dropdown widget which displays labels, not IDs.
@@ -1988,6 +2282,8 @@ class RstFailureController extends GetxController {
     );
     return match?.label;
   }
+
+
 
 
   void _populateFieldsFromData(RstFetchData data) {
@@ -2046,6 +2342,7 @@ class RstFailureController extends GetxController {
         ? data.functionLocationId.toString()
         : null;
     _ensureSavedLocation();
+    refreshStoreOptions();
 
     // Equipment Name - prefer ID match, fallback to name match
     if (data.equipmentId != null && data.equipmentId! > 0) {
@@ -2217,6 +2514,8 @@ class RstFailureController extends GetxController {
     selectedFunctionalLocation.value = label;
     selectedEquipmentName.value = null;
     equipmentList.clear();
+    selectedStoreLocation.value = null;
+    refreshStoreOptions();
     if (label == null || label.isEmpty) return;
     // The equipment table links to a location by its code ("CODE - name"),
     // not by id.

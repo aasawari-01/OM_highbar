@@ -4,13 +4,18 @@ import 'package:om_mobile/constants/app_constants.dart';
 import 'package:om_mobile/constants/colors.dart';
 import '../../controller/rst_failure_controller.dart';
 import 'package:om_mobile/utils/widgets/custom_app_bar.dart';
+import 'package:om_mobile/utils/widgets/cust_button.dart';
+import 'package:om_mobile/utils/widgets/cust_text.dart';
+import 'package:om_mobile/utils/widgets/cust_textfield.dart';
 import 'package:om_mobile/utils/widgets/sync_icon_button.dart';
 
 /// The SIC check list of one SIC row of an RST failure (Part F). Same design as
 /// before: header card, orange collapsible section, one card per check item
 /// (DMR / TC / TMB and remark) with a pager, the two declarations and the
-/// remark. The data is real now: the sections come from SICHeaderMaster.db and
-/// the items from SICItemMaster.db (offline). It is read-only, as on the web.
+/// remark. The sections come from SICHeaderMaster.db and the items from
+/// SICItemMaster.db (offline). Read-only, except for the SIC person who opened
+/// it from the SIC Inbox: they tick DMR / TC / TMB, add remarks, tick both
+/// declarations and Submit (needs internet, like the web).
 class SicChecklistScreen extends StatefulWidget {
   const SicChecklistScreen({super.key});
 
@@ -22,6 +27,19 @@ class _SicChecklistScreenState extends State<SicChecklistScreen> {
   static const int _pageSize = 1; // one item card per page, as in the design
   final Map<String, int> _page = {}; // headerId -> current page (0-based)
   final Set<String> _collapsed = {}; // sections start expanded
+  final Map<String, TextEditingController> _remarkCtrls = {}; // per item remark
+
+  TextEditingController _ctrl(RstFailureController c, String id) =>
+      _remarkCtrls.putIfAbsent(
+          id, () => TextEditingController(text: c.sheetRemarks[id] ?? ''));
+
+  @override
+  void dispose() {
+    for (final t in _remarkCtrls.values) {
+      t.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,41 +87,88 @@ class _SicChecklistScreenState extends State<SicChecklistScreen> {
                             child: Center(child: CircularProgressIndicator()),
                           )
                         else if (controller.sheetUnavailable.value)
-                          const Text('No check list is set up for this SIC type.',
-                              style: TextStyle(color: Colors.grey))
+                          CustText.body('No check list is set up for this SIC type.')
                         else
                           for (final h in controller.sheetHeaders) ..._section(controller, h),
                         const SizedBox(height: 4),
                         _declaration(
                             'I Hereby declare, that SIC has been performed on concerned equipment.',
-                            (sic['checkSIC1'] ?? '').toLowerCase() == 'true' ||
-                                controller.isSicWorkCompleted.value),
+                            controller.sheetEditable.value
+                                ? controller.sheetDecl1.value
+                                : ((sic['checkSIC1'] ?? '').toLowerCase() == 'true' ||
+                                    controller.isSicWorkCompleted.value),
+                            onChanged: controller.sheetEditable.value
+                                ? (v) => controller.sheetDecl1.value = v
+                                : null),
                         _declaration(
                             'I Hereby declare, that All the necessary follow up action as described in Part F above and final Inspection, including SIC(if any), have been completed.',
-                            (sic['checkSIC2'] ?? '').toLowerCase() == 'true' ||
-                                controller.isSicWorkCompleted.value),
+                            controller.sheetEditable.value
+                                ? controller.sheetDecl2.value
+                                : ((sic['checkSIC2'] ?? '').toLowerCase() == 'true' ||
+                                    controller.isSicWorkCompleted.value),
+                            onChanged: controller.sheetEditable.value
+                                ? (v) => controller.sheetDecl2.value = v
+                                : null),
                         const SizedBox(height: 16),
-                        const Text('Remark', style: TextStyle(color: Colors.grey, fontSize: 12)),
-                        const SizedBox(height: 4),
-                        _remarkBox(sic['remark'] ?? ''),
+                        controller.sheetEditable.value
+                            ? CustomTextField(
+                                label: 'Remark (Checked FDI all Parameter)',
+                                hintText: 'Enter remark',
+                                controller: controller.sheetRemarkController,
+                                maxLines: 3,
+                                maxLength: 500,
+                              )
+                            : CustomTextField(
+                                label: 'Remark',
+                                hintText: '',
+                                controller: TextEditingController(text: sic['remark'] ?? ''),
+                                maxLines: 3,
+                                enabled: false,
+                                readOnly: true,
+                              ),
                         const SizedBox(height: 24),
                       ],
                     );
                   }),
                 ),
               ),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                child: ElevatedButton(
-                  onPressed: () => Get.back(),
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.orangeColor,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-                  child: const Text('Submit',
-                      style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
-                ),
+              Padding(
+                padding: const EdgeInsets.all(AppConstants.screenPadding),
+                child: Obx(() {
+                  final editable = controller.sheetEditable.value;
+                  final saving = controller.sheetSaving.value;
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (editable) ...[
+                        SizedBox(
+                          width: 130,
+                          child: CustOutlineButton(
+                            name: 'Cancel',
+                            size: double.infinity,
+                            sHeight: AppConstants.buttonHeight,
+                            borderRadius: AppConstants.inputRadius,
+                            onSelected: (_) => Get.back(),
+                          ),
+                        ),
+                        const SizedBox(width: AppConstants.elementSpacing),
+                      ],
+                      SizedBox(
+                        width: 130,
+                        child: CustButton(
+                          name: saving ? 'Please wait...' : (editable ? 'Submit' : 'Close'),
+                          size: double.infinity,
+                          sHeight: AppConstants.buttonHeight,
+                          borderRadius: AppConstants.inputRadius,
+                          onSelected: (_) {
+                            if (saving) return;
+                            editable ? controller.submitSicChecksheet() : Get.back();
+                          },
+                        ),
+                      ),
+                    ],
+                  );
+                }),
               ),
             ],
           ),
@@ -137,10 +202,9 @@ class _SicChecklistScreenState extends State<SicChecklistScreen> {
   Widget _labelValue(String label, String value) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: Colors.grey, fontSize: 12)),
+          CustText.detailLabel(label),
           const SizedBox(height: 4),
-          Text(value.isEmpty ? '-' : value,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          CustText.detailValue(value.isEmpty ? '-' : value),
         ],
       );
 
@@ -172,9 +236,8 @@ class _SicChecklistScreenState extends State<SicChecklistScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
-              child: Text('${h['description'] ?? ''}',
-                  style: const TextStyle(
-                      color: AppColors.orangeColor, fontWeight: FontWeight.bold, fontSize: 16)),
+              child: CustText.sectionHeader('${h['description'] ?? ''}',
+                  color: AppColors.orangeColor),
             ),
             Icon(open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, color: Colors.grey),
           ],
@@ -183,7 +246,7 @@ class _SicChecklistScreenState extends State<SicChecklistScreen> {
       const SizedBox(height: 12),
       if (open) ...[
         for (final l in shown) ...[
-          _itemCard(l),
+          _itemCard(c, l),
           const SizedBox(height: 12),
         ],
         _pager(id, page, pages),
@@ -192,7 +255,8 @@ class _SicChecklistScreenState extends State<SicChecklistScreen> {
     ];
   }
 
-  Widget _itemCard(Map<String, dynamic> l) {
+  Widget _itemCard(RstFailureController c, Map<String, dynamic> l) {
+    final id = '${l['lineItemId']}';
     final dmr = l['hasDMR'] == true;
     final tc = l['hasTC'] == true;
     final dmb = l['hasDMB'] == true;
@@ -204,48 +268,52 @@ class _SicChecklistScreenState extends State<SicChecklistScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('${l['description'] ?? ''}',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          CustText.detailValue('${l['description'] ?? ''}'),
           const SizedBox(height: 16),
           Row(
             children: [
-              if (dmr || none) _tick('DMR'),
-              if (tc || none) _tick('TC'),
-              if (dmb || none) _tick('TMB'),
+              if (dmr || none) _tick(c, id, 'DMR', 'DMR'),
+              if (tc || none) _tick(c, id, 'TC', 'TC'),
+              if (dmb || none) _tick(c, id, 'DMB', 'TMB'),
             ],
           ),
           const SizedBox(height: 16),
-          const Text('Remark', style: TextStyle(color: Colors.grey, fontSize: 12)),
-          const SizedBox(height: 4),
-          _remarkBox(''),
+          CustomTextField(
+            label: 'Remark',
+            hintText: 'Enter text',
+            controller: _ctrl(c, id),
+            maxLines: 2,
+            maxLength: 250,
+            enabled: c.sheetEditable.value,
+            readOnly: !c.sheetEditable.value,
+            onChanged: (v) => c.sheetRemarks[id] = v,
+          ),
         ],
       ),
     );
   }
 
-  Widget _tick(String label) => Container(
+  Widget _tick(RstFailureController c, String id, String key, String label) => Container(
       width: 64,
       alignment: Alignment.centerLeft,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: Colors.grey, fontSize: 12)),
+          CustText.detailLabel(label),
           const SizedBox(height: 8),
-          const SizedBox(
+          SizedBox(
             height: 24,
             width: 24,
-            child: Checkbox(value: false, onChanged: null, activeColor: AppColors.orangeColor),
+            child: Obx(() => Checkbox(
+                  value: c.sheetTicks['$id|$key'] == true,
+                  onChanged: c.sheetEditable.value
+                      ? (v) => c.sheetTicks['$id|$key'] = v == true
+                      : null,
+                  activeColor: AppColors.orangeColor,
+                )),
           ),
         ],
       ));
-
-  Widget _remarkBox(String text) => Container(
-        width: double.infinity,
-        constraints: const BoxConstraints(minHeight: 40),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(4)),
-        child: Text(text.isEmpty ? '' : text, style: const TextStyle(fontSize: 13)),
-      );
 
   Widget _pager(String id, int page, int pages) => Row(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -258,7 +326,7 @@ class _SicChecklistScreenState extends State<SicChecklistScreen> {
           const SizedBox(width: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text('${page + 1}/$pages', style: const TextStyle(fontWeight: FontWeight.bold)),
+            child: CustText.detailValue('${page + 1}/$pages'),
           ),
           const SizedBox(width: 8),
           GestureDetector(
@@ -269,16 +337,17 @@ class _SicChecklistScreenState extends State<SicChecklistScreen> {
         ],
       );
 
-  Widget _declaration(String text, bool checked) => Row(
+  Widget _declaration(String text, bool checked, {void Function(bool)? onChanged}) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Checkbox(value: checked, onChanged: null, activeColor: AppColors.orangeColor),
+          Checkbox(
+              value: checked,
+              onChanged: onChanged == null ? null : (v) => onChanged(v == true),
+              activeColor: AppColors.orangeColor),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(top: 10.0),
-              child: Text(text,
-                  style: const TextStyle(
-                      color: Colors.grey, fontSize: 13, fontWeight: FontWeight.w500)),
+              child: CustText.body(text, size: 12),
             ),
           ),
         ],

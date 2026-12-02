@@ -120,6 +120,7 @@ flutter:
     - assets/SICItemMaster.db
     - assets/PartDRstFailureType.db
     - assets/reasonForDelay.db
+    - assets/RstTrainStatus.db
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
