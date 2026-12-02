@@ -253,6 +253,8 @@ class FailureService {
               : je['actualFailureOccuranceOn'],
       'systems': je['systems'],
       'subSystems': je['subSystems'],
+      'plantId': je['plantId'],
+      'workCenter': je['workCenter'],
       'frequency': je['freq'],
       'statusId': latest?['statusId'] ?? je['statusId'] ?? 0,
       'mainStatusName': (je['statusName']?.toString().isNotEmpty ?? false)

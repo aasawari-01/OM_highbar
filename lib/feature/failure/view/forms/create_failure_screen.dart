@@ -3761,6 +3761,7 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                       : controller.materialTypeList,
                   selectedValue: controller.selectedMaterialType.value,
                   enabled: !controller.isFormDisabled &&
+                      !_isJointInspectionFlow &&
                       (controller.isJE || controller.isTechnician),
                   validator: (value) {
                     if (value == null ||
@@ -3811,18 +3812,27 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                 },
                 enabled: !controller.isFormDisabled &&
                     controller.isJE &&
+                    !_isJointInspectionFlow &&
                     controller.replacedMaterialsList.isEmpty,
               ),
               isVisible: controller.isSparePartReplaced.value,
               child: controller.isSparePartReplaced.value
-                  ? _buildSparePartReplaceSection(
+                  ? (_isJointInspectionFlow
+                      // Joint inspection: the saved spare parts, read-only.
+                      ? _buildReplacedMaterialTable(enabled: false)
+                      : _buildSparePartReplaceSection(
                 enabled: !controller.isFormDisabled &&
                     (controller.isJE || controller.isTechnician),
-              )
+              ))
                   : const SizedBox.shrink(),
             );
           }),
           Obx(() {
+            // Not on the joint inspection screen. (An observable is read
+            // first: an Obx that reads none throws.)
+            if (controller.isFromJointInspection.value || _isJointInspectionFlow) {
+              return const SizedBox.shrink();
+            }
             // A Junior Engineer sees Material Dismantle only for Hardware.
             if (controller.selectedMaterialType.value != "Hardware" &&
                 (controller.isJE || controller.replacedMaterialsList.isEmpty)) {
@@ -7429,7 +7439,7 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                         index: index,
                         formKey: _rcaRootCausePopupFormKey,
                         onAddClick: () {
-                          controller.addToTempRootCauses();
+                          controller.addToTempRootCauses(rcaIndex: index);
                         },
                         onSave: () {
                           controller.savePopupDataToRca(index);
@@ -7440,7 +7450,7 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                         index: index,
                         formKey: _rcaActionPopupFormKey,
                         onAddClick: () {
-                          controller.addToTempActionTakens();
+                          controller.addToTempActionTakens(rcaIndex: index);
                         },
                         onSave: () {
                           controller.savePopupDataToRca(index);
@@ -7794,7 +7804,7 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                 CustDropdown(
                   label: "Store Location *",
                   hint: "Select...",
-                  items: controller.storageLocationList
+                  items: controller.storeLocationOptions
                       .map((e) => e.label ?? '')
                       .toList(),
                   selectedValue: controller.selectedStoreLocation.value,
@@ -7950,6 +7960,16 @@ class _CreateFailureScreenState extends State<CreateFailureScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (_isJointInspectionFlow) ...[
+                        CustomTextField(
+                          key: ValueKey('req_qty_$index'),
+                          label: "Required Qty",
+                          controller: TextEditingController(
+                              text: item['requiredQty']?.toString() ?? ''),
+                          enabled: false,
+                        ),
+                        const SizedBox(height: AppConstants.elementSpacing),
+                      ],
                       Builder(
                         builder: (context) {
                           final ctrl = controller.usedQtyControllers

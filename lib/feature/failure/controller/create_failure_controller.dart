@@ -1011,6 +1011,12 @@ class CreateFailureController extends GetxController
     ptwNumberController.text = text(je['ptwNo']);
     isSparePartReplaced.value = list('jeMaterialReq').any((m) =>
         m is Map && ((int.tryParse('${m['materialid']}') ?? 0) > 0));
+    _applyJiFailureTypeAndMaterial(
+      type: firstText([raw['failureType'], je['failureType']]),
+      hardwareReplaced:
+          raw['isHardwareReplaced'] == true || je['isHardwareReplaced'] == true,
+      materials: list('jointInspectionMaterial'),
+    );
 
     isServiceAffected.value = je['isServiceAffected'] == true;
     trainDelayMinController.text = text(je['trainDelayInMin']);
@@ -1130,6 +1136,30 @@ class CreateFailureController extends GetxController
     }
   }
 
+  /// Joint inspection screen: the Failure Type and the replaced spare parts
+  /// (material description, material quantity, used qty) the JE saved, shown
+  /// read-only.
+  void _applyJiFailureTypeAndMaterial({
+    required String type,
+    required bool hardwareReplaced,
+    required dynamic materials,
+  }) {
+    if (type.isNotEmpty) selectedMaterialType.value = type;
+    final rows = materials is List ? materials.whereType<Map>().toList() : const [];
+    replacedMaterialsList.assignAll([
+      for (final m in rows)
+        {
+          'materialCode': '${m['materialDescs'] ?? ''}',
+          'materialName': '${m['materialDescs'] ?? ''}',
+          'requiredQty': '${m['materialQuantity'] ?? ''}',
+          'usedQty': '${m['usedQty'] ?? ''}',
+        }
+    ]);
+    if (replacedMaterialsList.isNotEmpty || hardwareReplaced) {
+      isSparePartReplaced.value = true;
+    }
+  }
+
   /// Label for an id inside one of the {label,value} lists of the response.
   String _labelFromList(dynamic list, dynamic id) {
     if (list is! List || id == null) return '';
@@ -1221,6 +1251,11 @@ class CreateFailureController extends GetxController
     isPtwRequired.value = je['isPTWReq'] == true;
     ptwNumberController.text = je['ptwNo']?.toString() ?? '';
     isSparePartReplaced.value = je['isHardwareReplaced'] == true;
+    _applyJiFailureTypeAndMaterial(
+      type: (je['failureType'] ?? '').toString().trim(),
+      hardwareReplaced: je['isHardwareReplaced'] == true,
+      materials: output['jointInspectionMaterial'],
+    );
 
     isServiceAffected.value = je['isServiceAffected'] == true;
     trainDelayMinController.text = je['trainDelayInMin']?.toString() ?? '';
@@ -2301,6 +2336,10 @@ class CreateFailureController extends GetxController
           isServiceAffected.value = model.isServiceAffected ?? false;
           isJointInspection.value = model.isJointInspectionReq ?? false;
           isSparePartReplaced.value = model.isHardwareReplaced ?? false;
+          if (isJE) {
+            _setJePlant(model.plantId);
+            jeWorkCenter = (model.workCenter ?? '').trim();
+          }
           isPtwRequired.value = model.isPTWReq ?? false;
           ptwNumberController.text = model.ptwNo ?? "";
 
@@ -4726,9 +4765,17 @@ class CreateFailureController extends GetxController
     await super.filterRcaFailureCategoriesBySystem();
   }
 
+  /// Work center the JE cause / root cause lists are filtered by: the
+  /// failure's own, else the selected department's.
+  String _jeRcaWorkCenter() => jeWorkCenter.isNotEmpty
+      ? jeWorkCenter
+      : (getCurrentWorkCenterFromDept() ?? '');
+
   Future<void> _loadRcaCausesLocal(String? failureCategoryId) async {
-    final rows = await LocalDatabaseService()
-        .getRcaCauseOptions(int.tryParse(failureCategoryId ?? '') ?? 0);
+    final rows = await LocalDatabaseService().getRcaCauseOptions(
+        int.tryParse(failureCategoryId ?? '') ?? 0,
+        workCenter: _jeRcaWorkCenter(),
+        businessArea: await AuthManager().getBusinessArea() ?? 0);
     causeList.assignAll([
       for (final r in rows)
         LabelValue(label: r['label'] as String, value: r['id'] as String),
@@ -4771,7 +4818,9 @@ class CreateFailureController extends GetxController
             causeList.firstWhereOrNull((e) => e.label == causeLabel)?.value ??
                 '') ??
         0;
-    final rows = await LocalDatabaseService().getRcaRootCauseOptions(causeId);
+    final rows = await LocalDatabaseService().getRcaRootCauseOptions(causeId,
+        workCenter: _jeRcaWorkCenter(),
+        businessArea: await AuthManager().getBusinessArea() ?? 0);
     popupRootCauseList.assignAll([
       for (final r in rows)
         LabelValue(label: r['label'] as String, value: r['id'] as String),
@@ -5401,6 +5450,30 @@ class CreateFailureController extends GetxController
   /// True while the Section Incharge create form is active: the shared
   /// department / location / functional-location handlers then use the APIs.
   bool siApiMode = false;
+
+  // ---- JE spare part: store locations of the failure's plant ----------------
+  /// Plant of the opened JE failure (from its details); 0 = unknown.
+  final jePlantId = 0.obs;
+  /// Work center of the opened JE failure (response `workCenter`).
+  String jeWorkCenter = '';
+  final RxMap<String, int> _storePlants = <String, int>{}.obs;
+
+  Future<void> _setJePlant(int? plant) async {
+    jePlantId.value = plant ?? 0;
+    if (jePlantId.value > 0 && _storePlants.isEmpty) {
+      _storePlants.assignAll(await LocalDatabaseService().getStorePlants());
+    }
+  }
+
+  /// Store Location dropdown items. JE with a known plant: only the store
+  /// locations of that plant (StoreLocation.db Plant column); else all.
+  List<LabelValue> get storeLocationOptions {
+    final plant = jePlantId.value;
+    if (!isJE || plant <= 0 || _storePlants.isEmpty) return storageLocationList;
+    return storageLocationList
+        .where((e) => _storePlants[e.value ?? ''] == plant)
+        .toList();
+  }
 
   /// Priority, department, location, notification type and failure category
   /// from GetLookupCreateCorrNotification. Person responsible, functional

@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -2531,12 +2532,23 @@ class LocalDatabaseService {
   }
 
   /// Causes of a failure category.
-  Future<List<Map<String, dynamic>>> getRcaCauseOptions(int failureCategoryId) async {
+  Future<List<Map<String, dynamic>>> getRcaCauseOptions(int failureCategoryId,
+      {String workCenter = '', int businessArea = 0}) async {
     try {
       if (failureCategoryId <= 0) return [];
+      final where = ['IsActive = 1', 'FailureCategoryId = ?'];
+      final args = <Object?>[failureCategoryId];
+      final wc = workCenter.trim().toLowerCase();
+      if (wc.isNotEmpty) {
+        where.add('lower(trim(WorkCenter)) = ?');
+        args.add(wc);
+      }
+      if (businessArea > 0) {
+        where.add('BusinessArea = ?');
+        args.add(businessArea);
+      }
       return await _rcaRows(await causeOfFailureDatabase, 'CauseOfFailureId',
-          'Cause', ['IFNULL(IsActive,1) = 1', 'FailureCategoryId = ?'],
-          [failureCategoryId]);
+          'Cause', where, args);
     } catch (e) {
       debugPrint('getRcaCauseOptions error: $e');
       return [];
@@ -2544,11 +2556,23 @@ class LocalDatabaseService {
   }
 
   /// Root causes of a cause.
-  Future<List<Map<String, dynamic>>> getRcaRootCauseOptions(int causeOfFailureId) async {
+  Future<List<Map<String, dynamic>>> getRcaRootCauseOptions(int causeOfFailureId,
+      {String workCenter = '', int businessArea = 0}) async {
     try {
       if (causeOfFailureId <= 0) return [];
+      final where = ['IsActive = 1', 'CauseOfFailureId = ?'];
+      final args = <Object?>[causeOfFailureId];
+      final wc = workCenter.trim().toLowerCase();
+      if (wc.isNotEmpty) {
+        where.add('lower(trim(WorkCenter)) = ?');
+        args.add(wc);
+      }
+      if (businessArea > 0) {
+        where.add('BusinessArea = ?');
+        args.add(businessArea);
+      }
       return await _rcaRows(await rootCauseDatabase, 'RootCauseId', 'RootCause',
-          ['IFNULL(IsActive,1) = 1', 'CauseOfFailureId = ?'], [causeOfFailureId]);
+          where, args);
     } catch (e) {
       debugPrint('getRcaRootCauseOptions error: $e');
       return [];
@@ -3745,6 +3769,9 @@ class LocalDatabaseService {
           'assginedUser': p['assignedUser'],
           'deptName': p['deptName'],
           'statusName': 'Pending Sync',
+          // When it was added on the device (the server's time replaces it on sync).
+          'assginedOn': DateFormat('dd/MM/yyyy hh:mm a').format(
+              DateTime.tryParse('${r['createdAt']}') ?? DateTime.now()),
           'type': body['Type'],
           'createdBy': body['CreatedBy'],
           'createdByName': body['CreatedByName'],
@@ -4514,6 +4541,23 @@ class LocalDatabaseService {
     } catch (e) {
       debugPrint('getRstOldRootCauses error: $e');
       return [];
+    }
+  }
+
+  /// StoreId -> Plant of every store location (StoreLocation.db).
+  Future<Map<String, int>> getStorePlants() async {
+    try {
+      final db = await rstStoreLocationDatabase;
+      final t = await _firstUserTable(db);
+      if (t == null) return {};
+      final rows = await db.rawQuery('SELECT StoreId, Plant FROM "$t"');
+      return {
+        for (final r in rows)
+          '${r['StoreId']}': int.tryParse('${r['Plant'] ?? ''}') ?? 0
+      };
+    } catch (e) {
+      debugPrint('getStorePlants error: $e');
+      return {};
     }
   }
 
