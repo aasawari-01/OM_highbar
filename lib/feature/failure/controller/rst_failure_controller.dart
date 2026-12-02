@@ -2246,7 +2246,7 @@ class RstFailureController extends GetxController {
   /// Store Location choices: only the stores of the Line (plant) chosen in
   /// Part A; all of them while no line is known.
   final RxList<String> storeOptions = <String>[].obs;
-  Map<int, String> _storePlants = {};
+  Map<String, int> _storePlants = {};
 
   Future<void> refreshStoreOptions() async {
     if (_storePlants.isEmpty) _storePlants = await _dbService.getStorePlants();
@@ -2265,7 +2265,7 @@ class RstFailureController extends GetxController {
       for (final e in all)
         if (plant == null ||
             _storePlants.isEmpty ||
-            _storePlants[int.tryParse(e.value ?? '')] == plant)
+            '${_storePlants[e.value ?? '']}' == plant.trim())
           e.label!
     ];
     storeOptions.assignAll(out);
